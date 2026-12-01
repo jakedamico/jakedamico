@@ -22,19 +22,29 @@ const LOGIN = 'jakedamico';
 const STEP_MS = 100;            // time for the snake to move one cell
 const PITCH = 16;               // cell plus gutter
 const CELL = 12;
-const CELL_RADIUS = 2;
-const PAD = 2;                  // past the ring: the head is 2.4px wider than a cell. Keep it
-                                // under 2.8, or the snake waiting off the left edge shows
+const PAD = 2;                  // past the ring. Keep it at 2: the snake waiting past the left
+                                // edge ends exactly there
 const BAR_H = CELL;             // the bar fills the ring's bottom row
-const SNAKE = [14.4, 12.3, 10.8, 9.9];  // segment sizes, head first; its length is the snake's
 const DETOUR = 40;              // extra cost of crossing a cell darker than the one being eaten:
                                 // high, so the snake goes around (through the ring) instead
 
+// The look matches the rest of the README (jakedami.co's ascii theme): the panels' font
+// and greys, every day a character that gets denser the more was committed, the bar a
+// run of '#' over dots like the panels' bars, and a snake in the panther's pink.
+const FONT = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
+const FONT_PX = 14;
+const GLYPHS = ['.', ':', '+', 'o', '#'];   // an empty day, then levels 1 to 4
+const BAR_COL = 8;                          // bar character pitch: a solid run of '#'
+const SNAKE = [                             // head first; its length is the snake's
+  { ch: '@', px: 16 }, { ch: 'o', px: 15 }, { ch: 'o', px: 13 }, { ch: 'o', px: 11 },
+];
+
 const THEMES = {
-  light: { file: 'snake.svg', empty: '#ebedf0', border: '#1b1f230a', snake: 'purple',
-    levels: ['#9be9a8', '#40c463', '#30a14e', '#216e39'] },
-  dark: { file: 'snake-dark.svg', empty: '#161b22', border: '#1b1f230a', snake: 'purple',
-    levels: ['#01311f', '#034525', '#0f6d31', '#00c647'] },
+  // bg: the page behind the image, painted under the snake so the characters it crosses hide
+  light: { file: 'snake.svg', bg: '#ffffff', empty: '#d6d2c9', snake: '#ec7aa0',
+    levels: ['#b8b3aa', '#948e83', '#6f6a60', '#1c1a17'] },
+  dark: { file: 'snake-dark.svg', bg: '#0d1117', empty: '#363636', snake: '#ec7aa0',
+    levels: ['#565656', '#787878', '#9a9a9a', '#e6e6e6'] },
 };
 
 const LEVEL = { NONE: 0, FIRST_QUARTILE: 1, SECOND_QUARTILE: 2, THIRD_QUARTILE: 3, FOURTH_QUARTILE: 4 };
@@ -148,7 +158,7 @@ function route(grid) {
 // ── draw ───────────────────────────────────────────────────────────────────
 
 const n = (v) => +v.toFixed(3);
-const rect = (cls, a) => `<rect class="${cls}"${Object.entries(a).map(([k, v]) => ` ${k}="${n(v)}"`).join('')}/>`;
+const glyph = (cls, x, y, ch) => `<text${cls ? ` class="${cls}"` : ''} x="${n(x)}" y="${n(y)}">${ch}</text>`;
 
 function svg(grid, { poses, eaten, level }, theme) {
   const steps = poses.length - 1;
@@ -162,46 +172,46 @@ function svg(grid, { poses, eaten, level }, theme) {
   const h = Math.max(gridH + PITCH, barY + BAR_H) + PAD - y0;
 
   const css = [
-    `:root{--e:${theme.empty};--b:${theme.border};--s:${theme.snake};` +
+    `:root{--bg:${theme.bg};--e:${theme.empty};--s:${theme.snake};` +
       theme.levels.map((c, i) => `--l${i + 1}:${c}`).join(';') + '}',
-    `.c{fill:var(--e);stroke:var(--b);stroke-width:1px;shape-rendering:geometricPrecision;animation:none ${dur}ms step-end infinite}`,
+    `text{font-family:${FONT};font-size:${FONT_PX}px;text-anchor:middle;dominant-baseline:central;fill:var(--e)}`,
     ...theme.levels.map((_, i) => `.l${i + 1}{fill:var(--l${i + 1})}`),
-    `.b{transform-box:fill-box;transform-origin:0 50%;transform:scaleX(0);animation:none ${dur}ms step-end infinite}`,
-    `.s{fill:var(--s);shape-rendering:geometricPrecision;animation:none ${dur}ms linear infinite}`,
+    `.a{animation:none ${dur}ms step-end infinite}.h{opacity:0}`,
+    `.s{animation:none ${dur}ms linear infinite}.s rect{fill:var(--bg)}.s text{fill:var(--s);font-weight:700}`,
   ];
   const els = [];
 
-  // cells: a green cell turns empty the moment the head reaches it
+  // one character until `step`, another after it: a pair in the same place, swapped by opacity
+  const swap = (id, step, x, y, [ch0, cls0], [ch1, cls1]) => {
+    const t = pct(step);
+    css.push(`@keyframes o${id}{0%{opacity:1}${t},100%{opacity:0}}.o${id}{animation-name:o${id}}` +
+      `@keyframes i${id}{0%{opacity:0}${t},100%{opacity:1}}.i${id}{animation-name:i${id}}`);
+    els.push(glyph(`a ${cls0} o${id}`.trim(), x, y, ch0), glyph(`a h ${cls1} i${id}`.trim(), x, y, ch1));
+  };
+  const mid = (i) => i * PITCH + CELL / 2;
+
+  // the days: a day with commits drops to an empty '.' the moment the head reaches it
   grid.cells.forEach((c, i) => {
-    const at = { x: c.x * PITCH, y: c.y * PITCH, width: CELL, height: CELL, rx: CELL_RADIUS };
-    if (!c.level) return els.push(rect('c', at));
-    const t = pct(eaten.get(`${c.x},${c.y}`));
-    css.push(`@keyframes e${i}{0%{fill:var(--l${c.level})}${t},100%{fill:var(--e)}}.e${i}{animation-name:e${i}}`);
-    els.push(rect(`c l${c.level} e${i}`, at));
+    if (!c.level) return els.push(glyph('', mid(c.x), mid(c.y), GLYPHS[0]));
+    swap(`c${i}`, eaten.get(`${c.x},${c.y}`), mid(c.x), mid(c.y),
+      [GLYPHS[c.level], `l${c.level}`], [GLYPHS[0], '']);
   });
 
-  // the bar fills left to right in the order cells are eaten, each adding a sliver of its
-  // colour; a run of one level is one block that grows cell by cell (a darker cell the
-  // snake had to cross early shows up as its own sliver, never as a gap)
-  const unit = gridW / eaten.size;
-  const runs = [];
-  for (const [k, s] of [...eaten].sort((a, b) => a[1] - b[1])) {
-    const last = runs[runs.length - 1];
-    if (last && last.lv === level.get(k)) last.at.push(s);
-    else runs.push({ lv: level.get(k), at: [s] });
+  // the bar: a row of dots that fills with '#' left to right as cells are eaten, each '#'
+  // in the colour of the day eaten when it filled (lightest first, so it darkens along)
+  const order = [...eaten].sort((a, b) => a[1] - b[1]);
+  const cols = Math.floor(gridW / BAR_COL);
+  for (let j = 0; j < cols; j++) {
+    const [k, s] = order[Math.ceil(((j + 1) * order.length) / cols) - 1];
+    swap(`b${j}`, s, j * BAR_COL + BAR_COL / 2, barY + BAR_H / 2, ['.', ''], ['#', `l${level.get(k)}`]);
   }
-  let x = 0;
-  runs.forEach(({ lv, at }, j) => {
-    const frames = at.map((s, i) => `${pct(s)}{transform:scaleX(${n((i + 1) / at.length)})}`).join('');
-    css.push(`@keyframes b${j}{0%{transform:scaleX(0)}${frames}}.b${j}{fill:var(--l${lv});animation-name:b${j}}`);
-    els.push(rect(`b b${j}`, { x, y: barY, width: at.length * unit, height: BAR_H }));
-    x += at.length * unit;
-  });
 
   // the snake: segment i is where the head was i steps ago; motion is linear between
-  // keyframes, so only the steps where a segment turns need one
+  // keyframes, so only the steps where a segment turns need one. Each segment paints the
+  // page colour under itself, hiding what it crosses; drawn tail first, head on top.
   const dir = (a, b) => `${b.x - a.x},${b.y - a.y}`;
-  SNAKE.forEach((size, i) => {
+  const seg = [];
+  SNAKE.forEach(({ ch, px }, i) => {
     const pos = poses.map((s) => s[i]);
     const frames = pos
       .map((p, k) => [p, k])
@@ -209,9 +219,11 @@ function svg(grid, { poses, eaten, level }, theme) {
       .map(([p, k]) => `${pct(k)}{transform:translate(${p.x * PITCH}px,${p.y * PITCH}px)}`)
       .join('');
     css.push(`@keyframes s${i}{${frames}}.s${i}{animation-name:s${i}}`);
-    const off = (CELL - size) / 2;
-    els.push(rect(`s s${i}`, { x: off, y: off, width: size, height: size, rx: size * 0.31 }));
+    const m = (PITCH - CELL) / 2;
+    seg.unshift(`<g class="s s${i}"><rect x="${-m}" y="${-m}" width="${PITCH}" height="${PITCH}" rx="3"/>` +
+      `<text x="${CELL / 2}" y="${CELL / 2}" style="font-size:${px}px">${ch}</text></g>`);
   });
+  els.push(...seg);
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x0} ${y0} ${w} ${h}" width="${w}" height="${h}">` +
     `<style>${css.join('')}</style>${els.join('')}</svg>\n`;
