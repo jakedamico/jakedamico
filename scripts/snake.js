@@ -1,7 +1,9 @@
 // Draws the README's snake: this year's contribution calendar as a grid, a snake that
-// eats every green cell (lightest first), and a bar under the grid that fills with what
-// it ate. Writes dist/snake.svg (light) and dist/snake-dark.svg (dark); the snake
-// action publishes them to the output branch.
+// eats every green cell (lightest first, going around darker cells through a one-cell
+// ring outside the grid), and a bar in the row under the grid that fills with what it
+// ate. The image is the grid plus that ring and nothing more; the snake crawls over the
+// bar when it uses the bottom row. Writes dist/snake.svg (light) and dist/snake-dark.svg
+// (dark); the snake action publishes them to the output branch.
 //
 //   node scripts/snake.js
 //
@@ -21,11 +23,12 @@ const STEP_MS = 100;            // time for the snake to move one cell
 const PITCH = 16;               // cell plus gutter
 const CELL = 12;
 const CELL_RADIUS = 2;
-const PAD = 2;                  // around the grid: the head is a little wider than a cell
-const BAR_GAP = 10;             // between the grid's last row and the bar
-const BAR_H = 12;
+const PAD = 2;                  // past the ring: the head is 2.4px wider than a cell. Keep it
+                                // under 2.8, or the snake waiting off the left edge shows
+const BAR_H = CELL;             // the bar fills the ring's bottom row
 const SNAKE = [14.4, 12.3, 10.8, 9.9];  // segment sizes, head first; its length is the snake's
-const DETOUR = 6;               // extra cost of crossing a cell darker than the one being eaten
+const DETOUR = 40;              // extra cost of crossing a cell darker than the one being eaten:
+                                // high, so the snake goes around (through the ring) instead
 
 const THEMES = {
   light: { file: 'snake.svg', empty: '#ebedf0', border: '#1b1f230a', snake: 'purple',
@@ -63,29 +66,32 @@ async function calendar(tok) {
 // ── route ──────────────────────────────────────────────────────────────────
 
 // Cheapest path for the head to the nearest cell where isTarget(x, y), staying on the
-// grid and off its own body (the tail's cell is free: it moves away as the head moves).
-// Returns the cells to step through, the target last, or null.
+// grid or the one-cell ring around it, and off its own body (the tail's cell is free:
+// it moves away as the head moves). Returns the cells to step through, the target last,
+// or null.
 function pathTo(grid, snake, isTarget, cost) {
-  const { width: W, height: H } = grid;
-  const on = (p) => p.x >= 0 && p.y >= 0 && p.x < W && p.y < H;
-  const blocked = new Set(snake.slice(0, -1).filter(on).map((p) => p.y * W + p.x));
-  const start = snake[0].y * W + snake[0].x;
+  const SW = grid.width + 2, SH = grid.height + 2;          // the grid plus the ring
+  const on = (x, y) => x >= -1 && y >= -1 && x < SW - 1 && y < SH - 1;
+  const id = (x, y) => (y + 1) * SW + (x + 1);
+  const at = (i) => ({ x: (i % SW) - 1, y: Math.floor(i / SW) - 1 });
+  const blocked = new Set(snake.slice(0, -1).filter((p) => on(p.x, p.y)).map((p) => id(p.x, p.y)));
+  const start = id(snake[0].x, snake[0].y);
   const dist = new Map([[start, 0]]);
   const prev = new Map();
   const buckets = [[start]];  // costs are small integers, so a bucket queue is Dijkstra
   for (let d = 0; d < buckets.length; d++) {
     for (const i of buckets[d] || []) {
       if (dist.get(i) !== d) continue;
-      const x = i % W, y = (i - x) / W;
+      const { x, y } = at(i);
       if (i !== start && isTarget(x, y)) {
         const out = [];
-        for (let j = i; j !== start; j = prev.get(j)) out.push({ x: j % W, y: Math.floor(j / W) });
+        for (let j = i; j !== start; j = prev.get(j)) out.push(at(j));
         return out.reverse();
       }
       for (const [dx, dy] of DIRS) {
         const nx = x + dx, ny = y + dy;
-        if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
-        const ni = ny * W + nx;
+        if (!on(nx, ny)) continue;
+        const ni = id(nx, ny);
         if (blocked.has(ni)) continue;
         const nd = d + cost(nx, ny);
         if (nd < (dist.get(ni) ?? Infinity)) {
@@ -99,15 +105,15 @@ function pathTo(grid, snake, isTarget, cost) {
   return null;
 }
 
-// The snake waits just off the grid's left edge, comes in on the top row, eats each
-// level from lightest to darkest (nearest cell first), then leaves by the left edge.
-// Both ends are off the visible area, so the loop's restart never shows.
+// The snake waits past the ring's left edge, comes in along the ring's top row, eats
+// each level from lightest to darkest (nearest cell first), then leaves by the left
+// edge. Both ends are off the visible area, so the loop's restart never shows.
 // Returns { poses: one snake (head first) per step, eaten: cell key -> step }.
 function route(grid) {
   const key = (x, y) => `${x},${y}`;
   const level = new Map(grid.cells.filter((c) => c.level).map((c) => [key(c.x, c.y), c.level]));
   const eaten = new Map();
-  let snake = SNAKE.map((_, i) => ({ x: -1 - i, y: 0 }));
+  let snake = SNAKE.map((_, i) => ({ x: -2 - i, y: -1 }));
   const poses = [snake];
   const move = (p) => {
     snake = [p, ...snake.slice(0, -1)];
@@ -117,7 +123,7 @@ function route(grid) {
   };
   const left = (x, y) => level.get(key(x, y)) && !eaten.has(key(x, y)) ? level.get(key(x, y)) : 0;
 
-  move({ x: 0, y: 0 });
+  move({ x: -1, y: -1 });
   for (let lv = 1; lv <= 4; lv++) {
     const cost = (x, y) => 1 + (left(x, y) > lv ? DETOUR : 0);
     for (;;) {
@@ -126,8 +132,8 @@ function route(grid) {
       p.forEach(move);
     }
   }
-  if (snake[0].x !== 0) pathTo(grid, snake, (x) => x === 0, () => 1).forEach(move);
-  for (let i = 1; i <= SNAKE.length; i++) move({ x: -i, y: snake[0].y });
+  if (snake[0].x !== -1) pathTo(grid, snake, (x) => x === -1, () => 1).forEach(move);
+  for (let i = 2; i <= SNAKE.length + 1; i++) move({ x: -i, y: snake[0].y });
 
   // every step moves the head one cell, the snake never overlaps itself, nothing is left
   poses.forEach((s, k) => {
@@ -150,8 +156,10 @@ function svg(grid, { poses, eaten, level }, theme) {
   const pct = (step) => `${n((100 * step) / steps)}%`;
   const gridW = grid.width * PITCH - (PITCH - CELL);
   const gridH = grid.height * PITCH - (PITCH - CELL);
-  const barY = gridH + BAR_GAP;
-  const w = gridW + 2 * PAD, h = barY + BAR_H + 2 * PAD;
+  const barY = grid.height * PITCH;                        // the ring's bottom row
+  const x0 = -PITCH - PAD, y0 = -PITCH - PAD;              // the ring's outer edge, plus PAD
+  const w = gridW + 2 * (PITCH + PAD);
+  const h = Math.max(gridH + PITCH, barY + BAR_H) + PAD - y0;
 
   const css = [
     `:root{--e:${theme.empty};--b:${theme.border};--s:${theme.snake};` +
@@ -205,7 +213,7 @@ function svg(grid, { poses, eaten, level }, theme) {
     els.push(rect(`s s${i}`, { x: off, y: off, width: size, height: size, rx: size * 0.31 }));
   });
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-PAD} ${-PAD} ${w} ${h}" width="${w}" height="${h}">` +
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x0} ${y0} ${w} ${h}" width="${w}" height="${h}">` +
     `<style>${css.join('')}</style>${els.join('')}</svg>\n`;
 }
 

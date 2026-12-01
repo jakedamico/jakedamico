@@ -162,6 +162,7 @@ const RAMP = ' .,:;+*o#';
 const COLS = 52;
 const COL_W = 7.8;
 const PAD = 14;
+const PAD_Y = 4;   // above the title and below the footer: the README spaces the blocks
 const ROW_H = 21;
 const FONT = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
 
@@ -192,10 +193,10 @@ const trunc = (s, w) => s.length <= w ? s : s.slice(0, w - 1) + '…';
 // rows: [{bright, mid, dim}] as COLS-char strings; returns one themed svg.
 function panel(rows, theme) {
   const width = Math.round(COLS * COL_W + PAD * 2);
-  const height = PAD * 2 + rows.length * ROW_H;
+  const height = PAD_Y * 2 + rows.length * ROW_H;
   const layers = { bright: [], mid: [], dim: [] };
   rows.forEach((r, i) => {
-    const y = PAD + 15 + i * ROW_H;
+    const y = PAD_Y + 15 + i * ROW_H;
     for (const k of Object.keys(layers)) {
       if (r[k] && r[k].trim()) layers[k].push({ y, s: r[k] });
     }

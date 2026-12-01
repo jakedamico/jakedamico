@@ -5,7 +5,7 @@
      ========================================================= -->
 
 <p align="center">
-  <img src="hero.gif" alt="pink panther" width="900">
+  <img src="hero.gif" alt="pink panther" width="500">
 </p>
 
 <!-- "building stuff" types out once, then the _ blinks forever —
@@ -27,8 +27,6 @@
   &nbsp;·&nbsp;
   <a href="https://www.instagram.com/jaked.amico/"><code>instagram</code></a>
 </p>
-
-<br/>
 
 <!-- =========================================================
      lines committed this year — every repo, private included,
