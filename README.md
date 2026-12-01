@@ -50,10 +50,11 @@
   </picture>
 </p>
 
-<br/>
-
 <!-- =========================================================
-     snake animation
+     snake animation — our own, drawn by scripts/snake.js from
+     the contribution calendar (constants at its top set the look).
+     refreshed daily (snake action). no <br/> above: it sits
+     right under the panels.
      ========================================================= -->
 <picture>
   <source media="(prefers-color-scheme: dark)"

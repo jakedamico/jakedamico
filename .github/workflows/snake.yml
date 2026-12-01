@@ -17,19 +17,11 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v4
 
-      - name: Generate snake SVGs (light & dark)
-        uses: Platane/snk/svg-only@v3.3.0
-        with:
-          github_user_name: ${{ github.repository_owner }}
-          outputs: |
-            dist/snake.svg
-            dist/snake-dark.svg?palette=github-dark
+      # our own generator (scripts/snake.js): dist/snake.svg and dist/snake-dark.svg
+      - name: Draw the snake (light & dark)
+        run: node scripts/snake.js
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      # snk leaves a two-row band between the grid and its progress bar; pull the bar up
-      - name: Tighten the gap under the grid
-        run: node scripts/snake-fit.js dist/snake.svg dist/snake-dark.svg
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Publish to output branch
         uses: crazy-max/ghaction-github-pages@v4
