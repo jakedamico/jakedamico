@@ -27,6 +27,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # snk leaves a two-row band between the grid and its progress bar; pull the bar up
+      - name: Tighten the gap under the grid
+        run: node scripts/snake-fit.js dist/snake.svg dist/snake-dark.svg
+
       - name: Publish to output branch
         uses: crazy-max/ghaction-github-pages@v4
         with:
