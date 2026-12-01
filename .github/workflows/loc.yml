@@ -4,7 +4,7 @@ on:
   workflow_dispatch: {}
   push:
     branches: [ main ]
-    paths: [ "scripts/loc-stats.js", ".github/workflows/loc.yml" ]
+    paths: [ "scripts/loc-stats.js", "scripts/scene.js", ".github/workflows/loc.yml" ]
 permissions:
   contents: write
 jobs:
@@ -17,6 +17,9 @@ jobs:
         env:
           # PAT with repo scope — needed to list and clone private repos
           GH_TOKEN: ${{ secrets.METRICS_TOKEN }}
+      # the build scene is drawn from loc-data.json, which the step above just wrote
+      - name: Draw the build scene
+        run: node scripts/scene.js
       - name: Publish to output branch
         uses: crazy-max/ghaction-github-pages@v4
         with:

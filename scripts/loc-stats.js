@@ -128,20 +128,35 @@ function skippedPath(p) {
 }
 
 // Sum additions per language from the default branch's log since `since`.
-// Returns { commits, others }: my non-merge commits counted, and the commits
-// skipped because someone else authored them.
+// Returns { commits, others, recent }: my non-merge commits counted, the
+// commits skipped because someone else authored them, and my RECENT_KEPT
+// newest commits as { at (unix s), lang (the language most of its counted
+// lines are in, null when it has none), lines }, newest first: the build
+// scene (scripts/scene.js) makes a block of each.
+const RECENT_KEPT = 30;
 function countLog(dir, since, into) {
   const raw = execFileSync('git', [
     '-C', dir, 'log', `--since=${since}`, '--no-merges', '-M',
-    '--numstat', '--format=%x01%an <%ae>',
+    '--numstat', '--format=%x01%an <%ae>%x02%at',
   ], { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024 });
   let skipCommit = false;
   let commits = 0;
   let others = 0;
+  const recent = [];
+  let cur = null;   // the commit being read, while it is one of the kept ones
+  const close = () => {
+    if (!cur) return;
+    const top = Object.entries(cur.langs).sort((a, b) => b[1] - a[1])[0];
+    recent.push({ at: cur.at, lang: top ? top[0] : null, lines: top ? Object.values(cur.langs).reduce((a, b) => a + b, 0) : 0 });
+    cur = null;
+  };
   for (const line of raw.split('\n')) {
     if (line.charCodeAt(0) === 1) {
-      skipCommit = !MINE.test(line.slice(1));
+      close();
+      const [who, at] = line.slice(1).split('\x02');
+      skipCommit = !MINE.test(who);
       if (skipCommit) others++; else commits++;
+      if (!skipCommit && recent.length < RECENT_KEPT) cur = { at: Number(at), langs: {} };
       continue;
     }
     if (skipCommit || !line) continue;
@@ -152,8 +167,10 @@ function countLog(dir, since, into) {
     const lang = EXT_LANG[path.posix.extname(p).slice(1).toLowerCase()];
     if (!lang) continue;
     into[lang] = (into[lang] || 0) + Number(added);
+    if (cur) cur.langs[lang] = (cur.langs[lang] || 0) + Number(added);
   }
-  return { commits, others };
+  close();
+  return { commits, others, recent };
 }
 
 // ── rendering ──────────────────────────────────────────────────────────────
@@ -252,6 +269,7 @@ function footRow(text) {
 
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'loc-'));
   const byRepo = {};   // repo -> {lang: lines added this year}
+  const recent = {};   // repo -> my newest commits there (see countLog)
   let totalCommits = 0;
   for (const r of repos) {
     // cheap pre-check: skip repos with no commits this year before cloning
@@ -272,7 +290,8 @@ function footRow(text) {
       continue;
     }
     const langs = {};
-    const { commits, others } = countLog(dest, since, langs);
+    const { commits, others, recent: mine } = countLog(dest, since, langs);
+    if (mine.length) recent[r.name] = mine;
     totalCommits += commits;
     const total = Object.values(langs).reduce((a, b) => a + b, 0);
     if (total > 0) byRepo[r.name] = langs;
@@ -348,6 +367,8 @@ function footRow(text) {
   // repo by name, not just the top 8 the panels show
   fs.writeFileSync(path.join(__dirname, '..', 'loc-data.json'),
     JSON.stringify({ generated: new Date().toISOString(), totalCommits, byLang, byRepo: Object.fromEntries(
-      Object.entries(byRepo).map(([k, v]) => [k, Object.values(v).reduce((a, b) => a + b, 0)])) }, null, 2));
+      Object.entries(byRepo).map(([k, v]) => [k, Object.values(v).reduce((a, b) => a + b, 0)])),
+      // for the build scene: which repos are private, and each repo's newest commits
+      private: repos.filter(r => r.private).map(r => r.name), recent }, null, 2));
   console.log(`done — ${fmt(grand)} lines across ${Object.keys(byRepo).length} repos`);
 })().catch((e) => { console.error(e); process.exit(1); });

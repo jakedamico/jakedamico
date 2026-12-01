@@ -8,16 +8,16 @@
   <img src="hero.gif" alt="pink panther" width="500">
 </p>
 
-<!-- "building stuff" types out once, then the _ blinks forever —
-     same as the site. self-hosted SMIL svgs, no external service;
-     two variants so the text color follows github's theme. -->
+<!-- the build site — a flat night scene in the site's look. "building
+     stuff" types out once in its sky, then the _ blinks forever. the
+     stickman builds a tower for each of my three latest repos, a block
+     per recent commit in its language's colour; the ground is this
+     year's lines by language. one image for both themes, drawn by
+     scripts/scene.js from the loc action's data, refreshed daily.
+     (typing.svg / typing-dark.svg are the old standalone title.) -->
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)"
-            srcset="https://raw.githubusercontent.com/jakedamico/jakedamico/main/typing-dark.svg" />
-    <img alt="building stuff_" width="320"
-         src="https://raw.githubusercontent.com/jakedamico/jakedamico/main/typing.svg" />
-  </picture>
+  <img alt="building stuff_ — a stickman builds my three latest repos, one block per commit"
+       src="https://raw.githubusercontent.com/jakedamico/jakedamico/output/scene.svg" />
 </p>
 
 <p align="center">
