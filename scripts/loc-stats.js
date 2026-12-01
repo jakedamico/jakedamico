@@ -9,8 +9,9 @@
 // Auth: GH_TOKEN env if set (CI: the METRICS_TOKEN PAT), else `gh auth token`.
 // Clones each owned repo (full history — shallow clones fake whole trees as
 // additions at the boundary), sums `git log --numstat` additions since
-// Jan 1 on the default branch: non-merge commits, bot authors skipped,
-// code extensions only, vendored/generated paths skipped.
+// Jan 1 on the default branch: non-merge commits I authored (a repo holding
+// someone else's history counts only my commits in it), code extensions
+// only, vendored/generated paths skipped.
 // Separately, searches for PRs I authored that were merged this year into
 // repos I don't own (unmerged branches never count — there's nothing to
 // find until GitHub records a merge) and sums each PR's file diff the same
@@ -106,7 +107,13 @@ async function countPRFiles(owner, repo, number, tok, into) {
   }
 }
 
-const BOT_AUTHOR = /\[bot\]|dependabot|github-actions/i;
+// Only commits I authored count. A repo made by pushing someone else's code
+// as a new repo is not a GitHub fork, so the fork filter misses it: family-tv
+// (Nov 2026) carries iptvnator's full upstream history, and every one of
+// its other authors' commits since Jan 1 counted as mine (1.3m lines). Tested
+// against "name <email>", so commits from either of my emails, the GitHub
+// noreply address and the web UI all match, and bots never do.
+const MINE = /jakedamico/i;
 
 // numstat paths under rename detection: "src/{old => new}/f.js" or "a => b".
 function renamedPath(p) {
@@ -121,18 +128,20 @@ function skippedPath(p) {
 }
 
 // Sum additions per language from the default branch's log since `since`.
-// Returns the number of (non-merge, non-bot) commits seen.
+// Returns { commits, others }: my non-merge commits counted, and the commits
+// skipped because someone else authored them.
 function countLog(dir, since, into) {
   const raw = execFileSync('git', [
     '-C', dir, 'log', `--since=${since}`, '--no-merges', '-M',
-    '--numstat', '--format=%x01%an',
+    '--numstat', '--format=%x01%an <%ae>',
   ], { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024 });
   let skipCommit = false;
   let commits = 0;
+  let others = 0;
   for (const line of raw.split('\n')) {
     if (line.charCodeAt(0) === 1) {
-      skipCommit = BOT_AUTHOR.test(line.slice(1));
-      if (!skipCommit) commits++;
+      skipCommit = !MINE.test(line.slice(1));
+      if (skipCommit) others++; else commits++;
       continue;
     }
     if (skipCommit || !line) continue;
@@ -144,7 +153,7 @@ function countLog(dir, since, into) {
     if (!lang) continue;
     into[lang] = (into[lang] || 0) + Number(added);
   }
-  return commits;
+  return { commits, others };
 }
 
 // ── rendering ──────────────────────────────────────────────────────────────
@@ -262,11 +271,11 @@ function footRow(text) {
       continue;
     }
     const langs = {};
-    const commits = countLog(dest, since, langs);
+    const { commits, others } = countLog(dest, since, langs);
     totalCommits += commits;
     const total = Object.values(langs).reduce((a, b) => a + b, 0);
     if (total > 0) byRepo[r.name] = langs;
-    console.log(`  ${r.name}: ${fmt(total)} (${commits} commits)`);
+    console.log(`  ${r.name}: ${fmt(total)} (${commits} commits${others ? `, ${others} by others skipped` : ''})`);
     fs.rmSync(dest, { recursive: true, force: true });
   }
   fs.rmSync(work, { recursive: true, force: true });
