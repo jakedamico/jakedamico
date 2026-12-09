@@ -17,8 +17,9 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v4
 
-      # our own generator (scripts/snake.js): dist/snake.svg and dist/snake-dark.svg
-      - name: Draw the snake (light & dark)
+      # our own generator (scripts/snake.js): dist/snake.svg, the activity card,
+      # one image for both GitHub themes
+      - name: Draw the activity card
         run: node scripts/snake.js
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -28,7 +29,7 @@ jobs:
         with:
           target_branch: output
           build_dir: dist
-          # don't wipe what other workflows publish here (loc panels)
+          # don't wipe what other workflows publish here (the stats card, the scene)
           keep_history: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

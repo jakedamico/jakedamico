@@ -1,13 +1,15 @@
-// Draws the README's snake: this year's contribution calendar as a grid of grey squares,
-// a pink snake that eats every lit day (lightest first, going around darker days through
-// a one-cell ring outside the grid) and grows as it eats, and a bar of '#' in the row
-// under the grid that fills with what it ate. When the last day is eaten the snake
-// stops, shakes harder and harder, glows white-hot and explodes: its segments flare,
-// shards fly, a ring goes out, and the grid relights in a ripple from the blast while
-// the bar drains, ready for the next loop's snake.
-// The image is the grid plus that ring and nothing more; the snake crawls over the bar
-// when it uses the bottom row. Writes dist/snake.svg (light) and dist/snake-dark.svg
-// (dark); the snake action publishes them to the output branch.
+// Draws the README's activity card: this year's contribution calendar on the build
+// scene's night card, its lit days glowing amber in four steps like the keep's windows
+// and its empty days hollow outlines, a pink snake that eats every lit day (dimmest
+// first, going around brighter days through a one-cell ring outside the grid) and grows
+// as it eats, and a bar of '#' in the row under the grid that fills with what it ate.
+// When the last day is eaten the snake stops, shakes harder and harder, glows white-hot
+// and explodes: its segments flare, shards fly, a ring goes out, and the grid relights in
+// a ripple from the blast while the bar drains, ready for the next loop's snake.
+// The card is the grid plus that ring, with room under the bar to match the margin over
+// the grid; the snake crawls over the bar when it uses the bottom row. One image for
+// both GitHub themes, like the scene: dist/snake.svg, which the snake action publishes
+// to the output branch.
 //
 //   node scripts/snake.js
 //
@@ -52,24 +54,24 @@ const RING_MS = 700, RING_R = 8, RING_SCALE = 9;
 const RIPPLE_DELAY = 250, RIPPLE_SPEED = 1.1;  // the grid relights outward at px per ms
 const BOOM_MS = 1800;                        // from the blast to the next loop
 
-// The look matches the rest of the README (jakedami.co's ascii theme): the days are
-// squares in the panels' greys (squares, not characters: an all-ascii grid of . : + o #
-// was too hard to read, Nov 30 2026), the bar is a run of '#' over dots like the panels'
-// bars, in the panels' font, and the snake is the panther's pink.
+// The look matches the rest of the README (the scene's riverkeep palette): the days are
+// squares (squares, not characters: an all-ascii grid of . : + o # was too hard to read,
+// Nov 30 2026), the bar is a run of '#' over dots in the stats card's inks and font, and
+// the snake is the page's one pink.
 const FONT = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
 const FONT_PX = 14;
 const BAR_COL = 8;                          // bar character pitch: a solid run of '#'
 
-const THEMES = {
-  // outline: every day's square is outlined, and an empty day is only that, hollow (in
-  // greys alone a dark empty square and the lightest lit one were too close to tell
-  // apart, Nov 30 2026); dots / fill: the bar's dots and '#', the panels' dim and mid
-  // greys, exactly as the panels' bars use them; spark: the blast's lighter pink
-  light: { file: 'snake.svg', outline: '#d4cfc5', dots: '#b8b3aa', fill: '#6f6a60', snake: '#ec7aa0',
-    spark: '#f5a9c3', levels: ['#cfc9bf', '#a29b8f', '#6f6a60', '#1c1a17'] },
-  dark: { file: 'snake-dark.svg', outline: '#333333', dots: '#565656', fill: '#9a9a9a', snake: '#ec7aa0',
-    spark: '#ffd3e2', levels: ['#4a4a4a', '#6e6e6e', '#a0a0a0', '#e6e6e6'] },
-};
+const BG = '#080f18';                       // the scene's night, every card's ground
+const STONE = [193, 209, 217], WARM = [255, 177, 76];
+const rgb = (c, k = 1) => '#' + c.map((v) => Math.round(v * k).toString(16).padStart(2, '0')).join('');
+// outline: every day's square is outlined, and an empty day is only that, hollow (filled,
+// a dark empty square and the dimmest lit one were too close to tell apart, Nov 30
+// 2026); levels: a lit day's amber, the keep's lit windows, brighter with more commits;
+// dots / fill: the bar's dots and '#', as the stats card's bars use them; spark: the
+// blast's lighter pink
+const THEME = { file: 'snake.svg', outline: rgb(STONE, .3), dots: rgb(STONE, .26), fill: rgb(STONE, .5),
+  snake: '#ec7aa0', spark: '#ffd3e2', levels: [.34, .55, .78, 1].map((k) => rgb(WARM, k)) };
 
 const LEVEL = { NONE: 0, FIRST_QUARTILE: 1, SECOND_QUARTILE: 2, THIRD_QUARTILE: 3, FOURTH_QUARTILE: 4 };
 const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
@@ -253,7 +255,7 @@ function svg(grid, { poses, eaten, level }, theme) {
   const barY = grid.height * PITCH;                        // the ring's bottom row
   const x0 = -PITCH - PAD, y0 = -PITCH - PAD;              // the ring's outer edge, plus PAD
   const w = gridW + 2 * (PITCH + PAD);
-  const h = Math.max(gridH + PITCH, barY + BAR_H) + PAD - y0;
+  const h = barY + BAR_H + (PITCH + PAD) - y0;             // as much room under the bar as over the grid
   const mid = (i) => i * PITCH + CELL / 2;
   const final = poses[K];
   const bx = mid(final[0].x), by = mid(final[0].y);
@@ -264,7 +266,7 @@ function svg(grid, { poses, eaten, level }, theme) {
     `:root{--o:${theme.outline};--d:${theme.dots};--f:${theme.fill};--s:${theme.snake};--k:${theme.spark};` +
       theme.levels.map((c, i) => `--l${i + 1}:${c}`).join(';') + '}',
     `.c{fill:transparent;stroke:var(--o);stroke-width:1px}`,
-    ...theme.levels.map((_, i) => `.l${i + 1}{fill:var(--l${i + 1})}`),
+    ...theme.levels.map((_, i) => `.l${i + 1}{fill:var(--l${i + 1});stroke:var(--l${i + 1})}`),
     `text{font-family:${FONT};font-size:${FONT_PX}px;text-anchor:middle;dominant-baseline:central;fill:var(--d)}`,
     `.f{fill:var(--f)}.a{animation:none ${dur}ms step-end infinite}.h{opacity:0}`,
     `.s{fill:var(--s);shape-rendering:geometricPrecision;animation-duration:${dur}ms;` +
@@ -275,12 +277,13 @@ function svg(grid, { poses, eaten, level }, theme) {
   const els = [];
 
   // the days: a lit day goes hollow when the head reaches it, and lights again when the
-  // blast's ripple passes (squares inset half a pixel so the outline stays inside CELL)
+  // blast's ripple passes (squares inset half a pixel so the outline stays inside CELL).
+  // Lit, its outline is its own amber, so the grey outline marks only an empty day.
   grid.cells.forEach((c, i) => {
     const at = `x="${c.x * PITCH + 0.5}" y="${c.y * PITCH + 0.5}" width="${CELL - 1}" height="${CELL - 1}" rx="${CELL_RADIUS}"`;
     if (!c.level) return els.push(`<rect class="c" ${at}/>`);
-    const lit = `fill:var(--l${c.level})`;
-    css.push(`@keyframes e${i}{0%{${lit}}${atStep(eaten.get(`${c.x},${c.y}`))}{fill:transparent}` +
+    const lit = `fill:var(--l${c.level});stroke:var(--l${c.level})`;
+    css.push(`@keyframes e${i}{0%{${lit}}${atStep(eaten.get(`${c.x},${c.y}`))}{fill:transparent;stroke:var(--o)}` +
       `${relit(mid(c.x), mid(c.y))},100%{${lit}}}.e${i}{animation-name:e${i}}`);
     els.push(`<rect class="c a l${c.level} e${i}" ${at}/>`);
   });
@@ -362,8 +365,9 @@ function svg(grid, { poses, eaten, level }, theme) {
     `${pct(blast + RING_MS)},100%{opacity:0;transform:scale(${RING_SCALE})}}.xr{animation-name:xr}`);
   els.push(`<circle class="x xr" cx="${bx}" cy="${by}" r="${RING_R}" vector-effect="non-scaling-stroke"/>`);
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x0} ${y0} ${w} ${h}" width="${w}" height="${h}">` +
-    `<style>${css.join('')}</style>${els.join('')}</svg>\n`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x0} ${y0} ${w} ${h}" width="${w}" height="${h}" role="img" ` +
+    `aria-label="a snake eats this year's contribution calendar">` +
+    `<style>${css.join('')}</style><rect x="${x0}" y="${y0}" width="${w}" height="${h}" rx="8" fill="${BG}"/>${els.join('')}</svg>\n`;
 }
 
 (async () => {
@@ -379,11 +383,9 @@ function svg(grid, { poses, eaten, level }, theme) {
   if (!r) throw new Error('no route found');
   const dist = path.join(__dirname, '..', 'dist');
   fs.mkdirSync(dist, { recursive: true });
-  for (const theme of Object.values(THEMES)) {
-    const out = svg(grid, r, theme);
-    fs.writeFileSync(path.join(dist, theme.file), out);
-    console.log(`${theme.file}: ${(out.length / 1024).toFixed(1)} KB`);
-  }
+  const out = svg(grid, r, THEME);
+  fs.writeFileSync(path.join(dist, THEME.file), out);
+  console.log(`${THEME.file}: ${(out.length / 1024).toFixed(1)} KB`);
   const steps = r.poses.length - 1;
   console.log(`${grid.width}x${grid.height} grid, ${r.eaten.size} cells eaten in ${steps} steps, ` +
     `snake ${START_LENGTH} -> ${r.poses[steps].length} long, ` +
