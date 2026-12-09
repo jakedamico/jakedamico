@@ -1,10 +1,14 @@
 // Counts lines of code COMMITTED THIS YEAR across every repo I own (private
 // included), plus lines from my merged PRs into repos I DON'T own, and draws
-// the two README panels — lines committed by language, and top projects —
-// as ascii-bar SVGs in the jakedami.co style (monospace, lowercase, mono
-// palette, light/dark variants).
+// the README's stats card: one night card (the build scene's background and
+// palette, one image for both GitHub themes) holding two columns of ascii
+// bars, lines committed by language and top projects. The top three
+// projects' bars take the colours of the buildings the scene raises for them
+// (scripts/scene.js: a stone keep, a pink-striped lighthouse, a canvas
+// windmill), so the card and the scene visibly match.
 //
-//   node scripts/loc-stats.js
+//   node scripts/loc-stats.js            count, then draw dist/stats.svg
+//   node scripts/loc-stats.js --draw     draw again from ../loc-data.json
 //
 // Auth: GH_TOKEN env if set (CI: the METRICS_TOKEN PAT), else `gh auth token`.
 // Clones each owned repo (full history — shallow clones fake whole trees as
@@ -15,7 +19,8 @@
 // Separately, searches for PRs I authored that were merged this year into
 // repos I don't own (unmerged branches never count — there's nothing to
 // find until GitHub records a merge) and sums each PR's file diff the same
-// way. Writes dist/*.svg plus ../loc-data.json for inspection.
+// way. Writes dist/stats.svg plus ../loc-data.json, which the build scene
+// and --draw read.
 'use strict';
 const { execSync, execFileSync } = require('child_process');
 const fs = require('fs');
@@ -172,20 +177,34 @@ function countLog(dir, since, into) {
   return { commits, others };
 }
 
-// ── rendering ──────────────────────────────────────────────────────────────
+// ── the card ───────────────────────────────────────────────────────────────
+// Two columns of COLS characters, every glyph placed at its own x (the viewer's
+// monospace font decides nothing about the layout), on the scene's night card.
 
 const RAMP = ' .,:;+*o#';
-const COLS = 52;
-const COL_W = 7.8;
-const PAD = 14;
-const PAD_Y = 4;   // above the title and below the footer: the README spaces the blocks
-const ROW_H = 21;
+const W = 880;                // every card on the page is the scene's width
+const CW = 8;                 // character pitch
+const COLS = 50;              // characters a column
+const PAD_X = 18;             // the activity card's grid starts and ends here too (snake.js)
+const GUTTER = W - 2 * PAD_X - 2 * COLS * CW;
+const PAD_Y = 14;
+const ROW_H = 20;
 const FONT = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
+const BAR_W = 24;
 
-const THEMES = {
-  dark: { bright: '#e6e6e6', mid: '#9a9a9a', dim: '#565656' },
-  light: { bright: '#1c1a17', mid: '#6f6a60', dim: '#b8b3aa' },
+// riverkeep's colours, as scripts/scene.js's C table has them. Stone is text,
+// cream names and highlights, pink the one accent.
+const BG = '#080f18';
+const STONE = [193, 209, 217], CREAM = [233, 219, 152], PINK = [214, 154, 173], CANVAS = [184, 161, 122];
+const rgb = (c, k = 1) => '#' + c.map((v) => Math.round(v * k).toString(16).padStart(2, '0')).join('');
+const INK = {
+  title: rgb(CREAM), name: rgb(STONE, .92), value: rgb(STONE, .72), dim: rgb(STONE, .42),
+  dots: rgb(STONE, .26), bar: rgb(STONE, .5),
 };
+// The top three projects' bars in their buildings' colours, as the scene draws them:
+// the keep's stone, the lighthouse's pink stripes, the windmill's canvas. Their names
+// are cream, as on the flags the scene raises over them.
+const BUILDINGS = [rgb(STONE, .78), rgb(PINK), rgb(CANVAS, .9)];
 
 const fmt = (n) =>
   n >= 1e6 ? (n / 1e6).toFixed(1) + 'm' :
@@ -202,64 +221,89 @@ function bar(frac, width) {
   return s;
 }
 
-const put = (row, x, s) => { for (let i = 0; i < s.length && x + i < COLS; i++) row[x + i] = s[i]; };
 const padL = (s, w) => s.length >= w ? s.slice(0, w) : ' '.repeat(w - s.length) + s;
 const trunc = (s, w) => s.length <= w ? s : s.slice(0, w - 1) + '…';
+const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-// rows: [{bright, mid, dim}] as COLS-char strings; returns one themed svg.
-function panel(rows, theme) {
-  const width = Math.round(COLS * COL_W + PAD * 2);
-  const height = PAD_Y * 2 + rows.length * ROW_H;
-  const layers = { bright: [], mid: [], dim: [] };
-  rows.forEach((r, i) => {
-    const y = PAD_Y + 15 + i * ROW_H;
-    for (const k of Object.keys(layers)) {
-      if (r[k] && r[k].trim()) layers[k].push({ y, s: r[k] });
-    }
+// Characters placed one by one, gathered into one <text> per colour.
+function glyphs() {
+  const runs = new Map();
+  return {
+    put(col, row, s, fill) {
+      if (!runs.has(fill)) runs.set(fill, { xs: [], ys: [], s: '' });
+      const r = runs.get(fill);
+      [...s].forEach((ch, i) => {
+        if (ch === ' ') return;
+        r.xs.push(+(col.x + (col.c + i) * CW + CW / 2).toFixed(1));
+        r.ys.push(PAD_Y + row * ROW_H + ROW_H / 2);
+        r.s += ch;
+      });
+    },
+    render: () => [...runs].map(([fill, r]) =>
+      `<text fill="${fill}" x="${r.xs.join(' ')}" y="${r.ys.join(' ')}">${esc(r.s)}</text>`).join(''),
+  };
+}
+
+// columns: [{ title, sub, items: [{ name, frac, value, pct?, ink? }], nameW, foot }]
+function card(columns) {
+  const g = glyphs();
+  const rows = Math.max(...columns.map((c) => c.items.length)) + 4;
+  columns.forEach((col, ci) => {
+    const at = (c) => ({ x: PAD_X + ci * (COLS * CW + GUTTER), c });
+    g.put(at(0), 0, col.title, INK.title);
+    g.put(at(col.title.length), 0, col.sub, INK.dim);
+    col.items.forEach((it, i) => {
+      const row = i + 2, barX = col.nameW + 1, fill = bar(it.frac, BAR_W);
+      g.put(at(0), row, trunc(it.name, col.nameW), it.ink ? INK.title : INK.name);
+      g.put(at(barX), row, fill, it.ink || INK.bar);
+      g.put(at(barX + fill.length), row, '.'.repeat(BAR_W - fill.length), INK.dots);
+      g.put(at(barX + BAR_W + 2), row, padL(it.value, 7), INK.value);
+      if (it.pct != null) g.put(at(barX + BAR_W + 11), row, padL(it.pct, 4), INK.dim);
+    });
+    g.put(at(0), rows - 1, col.foot, INK.dim);
   });
-  let out = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="lines of code">`;
-  for (const [k, color] of Object.entries(theme)) {
-    if (!layers[k].length) continue;
-    out += `<text xml:space="preserve" fill="${color}" font-family="${FONT}" font-size="13"`;
-    for (const { y, s } of layers[k]) {
-      const esc = s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-      out += `><tspan x="${PAD}" y="${y}" textLength="${(COLS * COL_W).toFixed(1)}" lengthAdjust="spacing">${esc}</tspan`;
-    }
-    out += `></text>`;
-  }
-  return out + `</svg>\n`;
+  const H = PAD_Y * 2 + rows * ROW_H;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" ` +
+    `aria-label="lines committed this year by language, and top projects by lines committed">` +
+    `<style>text{font-family:${FONT};font-size:13px;text-anchor:middle;dominant-baseline:central}</style>` +
+    `<rect width="${W}" height="${H}" rx="8" fill="${BG}"/>${g.render()}</svg>\n`;
 }
 
-const blank = () => ({ bright: null, mid: null, dim: null });
-
-function titleRow(main, sub) {
-  const b = new Array(COLS).fill(' '), d = new Array(COLS).fill(' ');
-  put(b, 0, main);
-  put(d, main.length, sub);
-  return { bright: b.join(''), mid: null, dim: d.join('') };
+// d: what loc-data.json holds (byLang, byRepo as line totals, totalCommits, private, year)
+function draw(d) {
+  const grand = Object.values(d.byLang).reduce((a, b) => a + b, 0);
+  const langsSorted = Object.entries(d.byLang).sort((a, b) => b[1] - a[1]);
+  const top = langsSorted.slice(0, 7);
+  const restSum = langsSorted.slice(7).reduce((a, [, n]) => a + n, 0);
+  if (restSum > 0) top.push(['other', restSum]);
+  // the scene builds the first three of these, in this order (scene.js load())
+  const projects = Object.entries(d.byRepo).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const repos = Object.keys(d.byRepo).length;
+  const svg = card([
+    {
+      title: 'lines committed', sub: ` · ${d.year}`, nameW: 10,
+      items: top.map(([l, n]) => ({ name: l, frac: n / top[0][1], value: fmt(n), pct: Math.round(100 * n / grand) + '%' })),
+      foot: `total ${fmt(grand)} lines · ${d.totalCommits} commits · ${repos} repos`,
+    },
+    {
+      title: 'top projects', sub: ` · ${d.year}`, nameW: 16,
+      items: projects.map(([name, n], i) => ({ name: name.toLowerCase(), frac: n / projects[0][1], value: fmt(n), ink: BUILDINGS[i] })),
+      foot: `${d.private} private · ${repos - d.private} public`,
+    },
+  ]);
+  const dist = path.join(__dirname, '..', 'dist');
+  fs.mkdirSync(dist, { recursive: true });
+  fs.writeFileSync(path.join(dist, 'stats.svg'), svg);
+  console.log(`stats.svg: ${(svg.length / 1024).toFixed(1)} KB`);
 }
 
-function itemRow(name, nameW, frac, value, pct) {
-  const b = new Array(COLS).fill(' '), m = new Array(COLS).fill(' '), d = new Array(COLS).fill(' ');
-  put(b, 0, trunc(name, nameW));
-  const barX = nameW + 1, barW = 24;
-  const fill = bar(frac, barW);
-  put(m, barX, fill);
-  put(d, barX + fill.length, '.'.repeat(barW - fill.length));
-  put(m, barX + barW + 2, padL(value, 7));
-  if (pct != null) put(d, barX + barW + 11, padL(pct, 4));
-  return { bright: b.join(''), mid: m.join(''), dim: d.join('') };
-}
-
-function footRow(text) {
-  const d = new Array(COLS).fill(' ');
-  put(d, 0, text);
-  return { bright: null, mid: null, dim: d.join('') };
-}
+const DATA = path.join(__dirname, '..', 'loc-data.json');
 
 // ── main ───────────────────────────────────────────────────────────────────
 
-(async () => {
+if (process.argv.includes('--draw')) {
+  draw(JSON.parse(fs.readFileSync(DATA, 'utf8')));
+} else (async () => {
   const tok = token();
   const repos = await listRepos(tok);
   const year = new Date().getFullYear();
@@ -322,49 +366,14 @@ function footRow(text) {
   for (const langs of Object.values(byRepo))
     for (const [l, n] of Object.entries(langs)) byLang[l] = (byLang[l] || 0) + n;
 
-  const grand = Object.values(byLang).reduce((a, b) => a + b, 0);
-  const langsSorted = Object.entries(byLang).sort((a, b) => b[1] - a[1]);
-  const top = langsSorted.slice(0, 7);
-  const restSum = langsSorted.slice(7).reduce((a, [, n]) => a + n, 0);
-  if (restSum > 0) top.push(['other', restSum]);
-
-  const projects = Object.entries(byRepo)
-    .map(([name, langs]) => [name, Object.values(langs).reduce((a, b) => a + b, 0)])
-    .sort((a, b) => b[1] - a[1]).slice(0, 8);
-
-  // language panel
-  const maxLang = top[0][1];
-  const langRows = [
-    titleRow('lines committed', ` · ${year}, by language`),
-    blank(),
-    ...top.map(([l, n]) => itemRow(l, 12, n / maxLang, fmt(n), Math.round(100 * n / grand) + '%')),
-    blank(),
-    footRow(`total ${fmt(grand)} lines · ${totalCommits} commits · ${Object.keys(byRepo).length} repos`),
-  ];
-
-  // projects panel
-  const maxProj = projects[0][1];
   const privCount = repos.filter(r => r.private && byRepo[r.name]).length +
     Object.values(externalRepoPrivate).filter(Boolean).length;
-  const projRows = [
-    titleRow('top projects', ` · ${year}, by lines committed`),
-    blank(),
-    ...projects.map(([name, n]) => itemRow(name.toLowerCase(), 16, n / maxProj, fmt(n), null)),
-    blank(),
-    footRow(`${privCount} private · ${Object.keys(byRepo).length - privCount} public`),
-  ];
-
-  const dist = path.join(__dirname, '..', 'dist');
-  fs.mkdirSync(dist, { recursive: true });
-  fs.writeFileSync(path.join(dist, 'loc-languages-dark.svg'), panel(langRows, THEMES.dark));
-  fs.writeFileSync(path.join(dist, 'loc-languages.svg'), panel(langRows, THEMES.light));
-  fs.writeFileSync(path.join(dist, 'loc-projects-dark.svg'), panel(projRows, THEMES.dark));
-  fs.writeFileSync(path.join(dist, 'loc-projects.svg'), panel(projRows, THEMES.light));
-  // debug data stays OUT of dist — dist is published, and this lists every
-  // repo by name, not just the top 8 the panels show. The build scene
+  // this stays OUT of dist — dist is published, and it lists every repo by
+  // name, not just the top 8 the card shows. The build scene
   // (scripts/scene.js) reads its byRepo for the top three.
-  fs.writeFileSync(path.join(__dirname, '..', 'loc-data.json'),
-    JSON.stringify({ generated: new Date().toISOString(), totalCommits, byLang, byRepo: Object.fromEntries(
-      Object.entries(byRepo).map(([k, v]) => [k, Object.values(v).reduce((a, b) => a + b, 0)])) }, null, 2));
-  console.log(`done — ${fmt(grand)} lines across ${Object.keys(byRepo).length} repos`);
+  const data = { generated: new Date().toISOString(), year, totalCommits, private: privCount, byLang,
+    byRepo: Object.fromEntries(Object.entries(byRepo).map(([k, v]) => [k, Object.values(v).reduce((a, b) => a + b, 0)])) };
+  fs.writeFileSync(DATA, JSON.stringify(data, null, 2));
+  draw(data);
+  console.log(`done — ${fmt(Object.values(byLang).reduce((a, b) => a + b, 0))} lines across ${Object.keys(byRepo).length} repos`);
 })().catch((e) => { console.error(e); process.exit(1); });
