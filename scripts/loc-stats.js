@@ -50,24 +50,40 @@ function token() {
   return execSync('gh auth token', { encoding: 'utf8' }).trim();
 }
 
+// One GitHub API GET, tried again when the connection drops or GitHub answers
+// 5xx: fetch reuses the keep-alive connection of the last call, and after the
+// half minute of clones between the repo list and the PR search GitHub has
+// closed it, so the first try there fails with "other side closed".
+async function ghJSON(url, tok, tries = 4) {
+  for (let i = 1; ; i++) {
+    let res;
+    try {
+      res = await fetch(url, { headers: { Authorization: `Bearer ${tok}`, 'User-Agent': OWNER } });
+    } catch (e) {
+      if (i >= tries) throw e;
+      console.log(`  retrying ${url} (${e.cause?.code || e.message})`);
+      await new Promise((r) => setTimeout(r, 1000 * i));
+      continue;
+    }
+    if (res.status >= 500 && i < tries) {
+      console.log(`  retrying ${url} (${res.status})`);
+      await new Promise((r) => setTimeout(r, 1000 * i));
+      continue;
+    }
+    if (!res.ok) throw new Error(`${url} failed: ${res.status} ${await res.text()}`);
+    return res.json();
+  }
+}
+
 async function listRepos(tok) {
   const repos = [];
   for (let page = 1; ; page++) {
-    const res = await fetch(
-      `https://api.github.com/user/repos?affiliation=owner&per_page=100&page=${page}`,
-      { headers: { Authorization: `Bearer ${tok}`, 'User-Agent': OWNER } });
-    if (!res.ok) throw new Error(`repo list failed: ${res.status} ${await res.text()}`);
-    const batch = await res.json();
+    const batch = await ghJSON(
+      `https://api.github.com/user/repos?affiliation=owner&per_page=100&page=${page}`, tok);
     repos.push(...batch);
     if (batch.length < 100) break;
   }
   return repos.filter(r => !r.fork && !r.archived && !EXCLUDE_REPOS.has(r.name));
-}
-
-async function ghJSON(url, tok) {
-  const res = await fetch(url, { headers: { Authorization: `Bearer ${tok}`, 'User-Agent': OWNER } });
-  if (!res.ok) throw new Error(`${url} failed: ${res.status} ${await res.text()}`);
-  return res.json();
 }
 
 function repoFromUrl(url) {
