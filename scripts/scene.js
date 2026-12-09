@@ -1,18 +1,17 @@
 // Draws the README's build site: a flat, side-on night scene in jakedami.co's look (the
 // riverkeep palette, everything a monospace character) with "building stuff_" typed in
-// its sky. A stickman builds a tower for each of my top three projects by lines committed
-// this year, the same three, in the same order, as the top-projects panel under it (both
-// read byRepo in ../loc-data.json, which scripts/loc-stats.js writes just before this
-// runs). The biggest tower is TOWERS.cols x TOWERS.rows blocks and the others are cut to
-// their share of its lines, so the towers stand like the panel's bars; each is named on
-// the flag it gets when it is done. (Language layers in the ground and blocks coloured by
-// language were tried first and dropped, Dec 8 2026: they did not read.)
+// its sky. A stickman builds my top three projects by lines committed this year, the same
+// three, in the same order, as the top-projects panel under it (both read byRepo in
+// ../loc-data.json, which scripts/loc-stats.js writes just before this runs), each as its
+// own building with floors by its lines (see "the buildings" below), named on the flag it
+// raises when it is done.
 // The stickman is the site's figure (portfolio/themes/folk.js): a skeleton whose bones
 // are runs of '-' turned along each bone. Here every joint is a nested group that CSS
 // keyframes rotate; the choreography is simulated below and written out as keyframes.
-// The build plays once, when the image loads: he picks a block from the pile and tosses it
-// onto a tower, tower by tower; the nearest one gets hammered before its flag goes up, the
-// others' flags rise as their last block lands; a cheer and a meteor. The towers stay.
+// The build plays once, when the image loads: he tosses each building up from the pile a
+// piece at a time (the base, each floor, the top), hammers the keep home, and every
+// finished building raises its flag and lights its windows; a cheer and a meteor. The
+// buildings stay, the lighthouse sweeping its beam and the windmill turning its sails.
 // Then he walks to the campfire and roasts marshmallows for good, as on the site: a loop
 // in which the first one catches fire and the second toasts golden.
 // One image for both GitHub themes: a night window, like the site.
@@ -31,11 +30,11 @@ const H = GY + (1 + STRATA_ROWS) * CH + PAD_Y;
 const FONT = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
 const TEXT = { x: W / 2, y: 31, px: 23, spacing: 1.4 };   // "building stuff_", as the old typing svg
 const MOON = { x: 64, y: 34, r: 13 };
-const FIRE_X = 176, TENT_X = 78, PINE_X = 262;
-const XS = 328;                              // where he stands to pick and toss
-const PILE = [[356, 0], [380, 0], [368, 1]]; // the supply pile: block centres x, row
-const TOWERS = { xs: [422, 564, 706], cols: 3, rows: 4, bw: 24 };  // left edges; blocks across, up
-const XH = TOWERS.xs[0] - 30;                // where he stands to hammer the nearest tower
+const FIRE_X = 176, TENT_X = 78, PINES = [262, 418];
+const XS = 480;                              // where he stands to pick and toss
+const PILE = [[508, 0], [532, 0], [520, 1]]; // the supply pile: brick centres x, row
+const SITES = [566, 676, 782];               // the buildings' left edges, in the panel's order
+const XH = SITES[0] - 30;                    // where he stands to hammer the keep
 
 // riverkeep's colour table (portfolio/themes/riverkeep.js COLORS)
 const C = {
@@ -45,10 +44,42 @@ const C = {
   blue: [119, 179, 200], fly: [219, 231, 139], ember: [255, 206, 103], moss: [98, 129, 86],
   shrub: [89, 139, 78], bark: [176, 111, 60], canvas: [184, 161, 122], earth: [140, 112, 77],
 };
-// the ground's rows under the grass (colour and glyphs), and each tower's block colour
+// the ground's rows under the grass (colour and glyphs)
 const GROUND = [{ colour: C.earth, glyphs: ':.;%:,' }, { colour: C.rock, glyphs: '#%=#&' }];
-const TOWER_COLOURS = [[205, 168, 118], [142, 178, 190], [146, 184, 128]];
-const NEUTRAL = [150, 165, 172];             // the supply pile's blocks
+const NEUTRAL = [150, 165, 172];             // the supply pile's bricks
+
+// ── the buildings ──────────────────────────────────────────────────────────
+// Each project gets its own building, by its place in the panel: a castle keep (riverkeep's
+// keep), a lighthouse, a windmill. Its floors follow its lines (the keep has MAX_FLOORS.keep
+// at the top project's lines, the others their share), so the three still stand like the
+// panel's bars. (Plain stacked blocks came first and were dropped, Dec 8 2026: boring.)
+const KINDS = ['keep', 'lighthouse', 'windmill'];
+const MAX_FLOORS = { keep: 5, lighthouse: 4, windmill: 4 };
+// A building, bottom row first, as the pieces he tosses up (the base, each floor, the
+// top): rows of [characters, a colour role per character]. Roles: s stone, w wood, p pink
+// stripe, c canvas, r roof, o the windmill's hub, W a window pane, L the lighthouse lamp
+// (both light up when the building is done).
+function design(kind, floors) {
+  const P = [];
+  if (kind === 'keep') {
+    P.push([['|  /^\\  |', 's  www  s']]);
+    for (let k = 1; k < floors; k++) P.push([['|[W] [W]|', 'ssWs sWss']]);
+    P.push([['n_n_n_n_n', 'sssssssss']]);
+  } else if (kind === 'lighthouse') {
+    P.push([[' /_n_\\ ', ' sswss ']]);
+    for (let k = 1; k < floors; k++) P.push([k % 2 ? [' |===| ', ' sppps '] : [' | W | ', ' s W s ']]);
+    P.push([['[=====]', 'swwwwws'], ['  |L|  ', '  sLs  '], ['  /^\\  ', '  rrr  ']]);
+  } else {
+    P.push([['/__n__\\', 'cccwccc']]);
+    for (let k = 1; k < floors; k++) P.push([[' |[W]| ', ' ccWcc ']]);
+    P.push([['  /^\\  ', '  rrr  '], ['   o   ', '   o   ']]);
+  }
+  return P;
+}
+const ROLE = { s: [C.stone, .78], w: [C.bark, .9], p: [C.pink, 1], c: [C.canvas, .9], r: [C.bark, 1], o: [C.stone, 1] };
+const DARK_PANE = [62, 80, 92];               // a window before it is lit
+const SAIL_R = 27;                            // the windmill's sails, hub to tip
+const BEAM = { len: 190, half: 12, period: 6 };  // the lighthouse beam, and one turn of it (s)
 
 // ── the figure (px; folk.js RIG at 11 px a unit) ───────────────────────────
 const U = 11;
@@ -133,16 +164,27 @@ class Glyphs {
 function load() {
   const d = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'loc-data.json'), 'utf8'));
   // the top-projects panel's order: byRepo by lines, biggest first, names lowercased
-  const top = Object.entries(d.byRepo).sort((a, b) => b[1] - a[1]).slice(0, TOWERS.xs.length);
+  const top = Object.entries(d.byRepo).sort((a, b) => b[1] - a[1]).slice(0, KINDS.length);
   if (!top.length) throw new Error('loc-data.json has no repos to build');
-  const most = TOWERS.cols * TOWERS.rows;
-  const towers = top.map(([name, lines], i) => ({
-    repo: name.toLowerCase(),
-    lines,
-    blocks: Array.from({ length: Math.max(1, Math.round((lines / top[0][1]) * most)) },
-      () => ({ fill: rgb(TOWER_COLOURS[i]) })),
-  }));
+  const towers = top.map(([name, lines], i) => {
+    const kind = KINDS[i];
+    const floors = Math.max(1, Math.min(MAX_FLOORS[kind], Math.round((lines / top[0][1]) * MAX_FLOORS.keep)));
+    return { repo: name.toLowerCase(), lines, kind, floors, pieces: design(kind, floors) };
+  });
   return { towers };
+}
+
+// Where each building stands and what sits on it: its left edge, width, the top of its
+// last row, and its flag (a pole on its roof; the windmill's stands beside it, clear of
+// the sails).
+function site(t, ti) {
+  const left = SITES[ti], w = t.pieces[0][0][0].length;
+  const rows = t.pieces.reduce((a, p) => a + p.length, 0), top = GY - rows * CH;
+  const hub = t.kind === 'windmill' ? { x: left + 3 * CW + CW / 2, y: GY - (rows - 1) * CH - CH / 2 + 1 } : null;
+  const flag = t.kind === 'keep' ? { x: left + CW / 2, base: top, rows: 2 }
+    : t.kind === 'lighthouse' ? { x: left + 3 * CW + CW / 2, base: top, rows: 2 }
+    : { x: left - 10, base: GY, rows: Math.ceil((GY - (hub.y - SAIL_R)) / CH) + 1 };
+  return { left, w, rows, top, hub, flag, flagTop: flag.base - flag.rows * CH };
 }
 
 // ── choreography ───────────────────────────────────────────────────────────
@@ -336,16 +378,23 @@ function thin(rows, tol) {
 
 // ── draw ───────────────────────────────────────────────────────────────────
 function scene({ towers }) {
-  const blocks = towers.flatMap((t, ti) => t.blocks.map((b, j) => ({ ...b, tower: ti, j })));
-  const rand = random(blocks.length * 977 + towers[0].repo.length * 131 + 7);
+  // every piece he tosses: its building, its place there, and the row it starts on
+  const pieces = towers.flatMap((t, ti) => {
+    let row = 0;
+    return t.pieces.map((rows, pi) => { const pc = { tower: ti, pi, rows, row0: row }; row += rows.length; return pc; });
+  });
+  const sites = towers.map(site);
+  const rand = random(pieces.length * 977 + towers[0].repo.length * 131 + 7);
   // A: the build, played once and held at its end; B: the roast, looped for good after it
-  const A = choreograph(towers.map((t) => t.blocks.length)), B = roastLoop();
+  const A = choreograph(towers.map((t) => t.pieces.length)), B = roastLoop();
   const ev = A.ev;
   const css = [];
   const ms = (sec) => `${n(sec * 1000)}ms`;
-  // keyframes over a phase: rows are [t (s into the phase), cssText]
+  // keyframes over a phase: rows are [t (s into the phase), cssText]. Two rows that round
+  // to one percentage merge into one keyframe, so a jump is a step-end row, never a pair
+  // of rows a moment apart.
   const keys = (name, rows, P) => css.push(`@keyframes ${name}{${rows.map(([t, v]) =>
-    `${n(Math.max(0, Math.min(100, (100 * t) / P.dur)))}%{${v}}`).join('')}}`);
+    `${+Math.max(0, Math.min(100, (100 * t) / P.dur)).toFixed(3)}%{${v}}`).join('')}}`);
   // a class running keyframes in A (once, holding the last frame) and/or B (from A's end,
   // forever; it overrides A's held frame): parts are [keyframes, 'A' or 'B', timing]
   const play = (cls, parts, extra = '') => {
@@ -360,8 +409,9 @@ function scene({ towers }) {
   // sky: stars keep clear of the title, the moon and where the towers and flags rise
   const sky = new Glyphs();
   const clear = [
-    [TEXT.x - 122, 4, TEXT.x + 122, 46], [TOWERS.xs[0] - 14, 40, W, GY],
-    [MOON.x - 30, MOON.y - 30, MOON.x + 30, MOON.y + 30], [TENT_X - 34, GY - 48, FIRE_X + 30, GY], [PINE_X - 18, GY - 62, PINE_X + 18, GY],
+    [TEXT.x - 122, 4, TEXT.x + 122, 46],
+    ...sites.map((g, i) => [g.left - 14, g.flagTop - 10, g.left + g.w * CW + 22 + towers[i].repo.length * 7.5, GY]),
+    [MOON.x - 30, MOON.y - 30, MOON.x + 30, MOON.y + 30], [TENT_X - 34, GY - 48, FIRE_X + 30, GY], ...PINES.map((x) => [x - 18, GY - 62, x + 18, GY]),
   ];
   const free = (x, y) => !clear.some(([a, b, c, d]) => x > a && x < c && y > b && y < d);
   const star = (x, y, bright) => {
@@ -393,7 +443,7 @@ function scene({ towers }) {
   // ground: a grass row (a foundation under each tower), then plain earth and rock
   const ground = new Glyphs();
   const cell = (c, r) => [c * CW + CW / 2, GY + r * CH + CH / 2];
-  const plots = TOWERS.xs.slice(0, towers.length).map((x) => [x, x + TOWERS.cols * TOWERS.bw]);
+  const plots = sites.map((g) => [g.left, g.left + g.w * CW]);
   for (let c = 0; c < COLS; c++) {
     const [x, y] = cell(c, 0);
     if (plots.some(([a, b]) => x > a && x < b)) ground.add(x, y - 3, '=', rgb(C.stone, .42));
@@ -408,7 +458,7 @@ function scene({ towers }) {
   const props = new Glyphs();
   const at = (x, row) => [x, GY - row * CH - CH / 2];    // a character cell standing on the ground
   [['/_/\\_\\', 0], [' /  \\ ', 1], ['  /\\  ', 2]].forEach(([s, r]) => props.add(TENT_X - 20, at(0, r)[1], s, rgb(C.canvas, .85)));
-  [[' ^ ', 3], ['/^\\', 2], ['/|\\', 1], [' | ', 0]].forEach(([s, r]) => props.add(PINE_X - CW, at(0, r)[1], s, rgb(r ? C.tree : C.bark, .9)));
+  [[' ^ ', 3], ['/^\\', 2], ['/|\\', 1], [' | ', 0]].forEach(([s, r]) => PINES.forEach((px) => props.add(px - CW, at(0, r)[1], s, rgb(r ? C.tree : C.bark, .9))));
   props.add(FIRE_X - CW, at(0, 0)[1] + 2, '=#=', rgb(C.bark, .8));
   const flames = [new Glyphs(), new Glyphs()];
   flames[0].add(FIRE_X - CW, at(0, 1)[1] + 3, '(^)', rgb(C.fire));
@@ -422,7 +472,7 @@ function scene({ towers }) {
   // fireflies: a few drifting, blinking dots near the grass
   const flies = [];
   for (let i = 0; i < 5; i++) {
-    const x = [212, 288, 520, 660, 800][i] + rand() * 24, y = GY - 10 - rand() * 26;
+    const x = [212, 300, 450, 640, 850][i] + rand() * 24, y = GY - 10 - rand() * 26;
     const dx = 14 + rand() * 18, dy = 5 + rand() * 8, d = n(7 + rand() * 5);
     css.push(`@keyframes ff${i}{0%,100%{transform:translate(0,0);opacity:.15}25%{transform:translate(${n(dx)}px,${n(-dy)}px);opacity:1}` +
       `50%{transform:translate(${n(dx * 1.6)}px,${n(dy * .4)}px);opacity:.2}75%{transform:translate(${n(dx * .5)}px,${n(dy)}px);opacity:.9}}` +
@@ -498,11 +548,11 @@ function scene({ towers }) {
 
   // a bone: dashes along +x from the joint, overlapped so they join in any font (a
   // Consolas dash inks .31 em of its cell; most fonts ink more)
-  const bone = (len) => {
+  const bone = (len, cls = 'bn', start = 0, ch = '-') => {
     const ink = .31 * LIMB_PX, step = .26 * LIMB_PX;
     const k = Math.max(1, Math.ceil((len - ink) / step) + 1);
-    const xs = Array.from({ length: k }, (_, i) => n(k === 1 ? len / 2 : ink / 2 + (i * (len - ink)) / (k - 1)));
-    return `<text class="bn" x="${xs.join(' ')}" y="0">${'-'.repeat(k)}</text>`;
+    const xs = Array.from({ length: k }, (_, i) => n(start + (k === 1 ? len / 2 : ink / 2 + (i * (len - ink)) / (k - 1))));
+    return `<text class="${cls}" x="${xs.join(' ')}" y="0">${ch.repeat(k)}</text>`;
   };
   const limb = (cls, a, b, la, lb, extra = '') =>
     `<g class="${a} ${cls}">${bone(la)}<g transform="translate(${n(la)},0)"><g class="${b}">${bone(lb)}${extra}</g></g></g>`;
@@ -517,13 +567,16 @@ function scene({ towers }) {
     limb('near', K.thighA, K.shinA, RIG.thigh, RIG.shin) +
     `</g></g>`;
 
-  // ── blocks: in his hands from the pick, tossed in an arc, then in their place ──
-  const slot = (b) => [TOWERS.xs[b.tower] + (b.j % TOWERS.cols) * TOWERS.bw + TOWERS.bw / 2,
-    GY - Math.floor(b.j / TOWERS.cols) * CH - CH / 2 + 1];
+  // ── the buildings: each toss lands a piece (a floor, the base or the top) ──
+  // The brick flies from his hands in an arc and vanishes where it lands, the piece drops
+  // into place there with a puff of dust, and the building shudders. Done, a building
+  // raises its flag and lights its windows one by one; the lighthouse's lamp then sweeps
+  // its beam across the sky and the windmill's sails turn, for good.
   const landings = towers.map(() => []);
-  const blockEls = towers.map(() => []);
-  blocks.forEach((b, i) => {
-    const [tx, ty] = slot(b), t0 = ev.picks[i], t1 = ev.tosses[i];
+  const bricks = [], dust = [];
+  pieces.forEach((pc, i) => {
+    const g = sites[pc.tower], ty = GY - pc.row0 * CH - CH / 2 + 1, tx = g.left + (g.w * CW) / 2;
+    const t0 = ev.picks[i], t1 = ev.tosses[i];
     const held = A.frames.filter((f) => f.t >= t0 - 1e-6 && f.t <= t1 + 1e-6).map((f) => [f.t, f.x + f.face * (f.hands.x + 3), FEET + f.hands.y - 2]);
     const [, hx, hy] = held[held.length - 1];
     const dist = Math.hypot(tx - hx, ty - hy), fly = .42 + dist / 650, lift = 12 + dist * .06;
@@ -531,30 +584,104 @@ function scene({ towers }) {
       const u = (k + 1) / 8;
       return [t1 + fly * u, mix(hx, tx, u), mix(hy, ty, u) - lift * 4 * u * (1 - u)];
     });
-    landings[b.tower].push(t1 + fly);
+    const land = t1 + fly;
+    pc.land = land;
+    landings[pc.tower].push(land);
     const pathRows = thin([[0, held[0][1], held[0][2]], ...held, ...arc, [A.dur, tx, ty]], .45);
     once(`bp${i}`, pathRows.map(([t, x, y]) => [t, `transform:translate(${n(x)}px,${n(y)}px)`]));
-    once(`bo${i}`, [[0, 'opacity:0;animation-timing-function:step-end'], [t0, 'opacity:1'], [A.dur, 'opacity:1']]);
-    blockEls[b.tower].push(`<g class="bp${i}"><text class="bk bo${i}" fill="${b.fill}" x="${-CW} 0 ${CW}" y="0">[=]</text></g>`);
+    const step = ';animation-timing-function:step-end';
+    once(`bo${i}`, [[0, `opacity:0${step}`], [t0, `opacity:1${step}`], [land, 'opacity:0'], [A.dur, 'opacity:0']]);
+    bricks.push(`<g class="bp${i}"><text class="bk bo${i}" fill="${rgb(NEUTRAL)}" x="${-CW} 0 ${CW}" y="0">[=]</text></g>`);
+    // a puff of dust off each end of the piece
+    [-1, 1].forEach((side) => {
+      const id = `ds${i}_${side > 0 ? 'r' : 'l'}`, x = side > 0 ? g.left + g.w * CW : g.left;
+      once(id, [[0, 'opacity:0;transform:translate(0,0)'], [land, 'opacity:0;transform:translate(0,0)'],
+        [land + .03, 'opacity:.9;transform:translate(0,0)'], [land + .45, `opacity:0;transform:translate(${side * 12}px,-6px)`],
+        [A.dur, `opacity:0;transform:translate(${side * 12}px,-6px)`]]);
+      dust.push(`<text class="${id}" fill="${rgb(C.earth, 1.2)}" x="${n(x)}" y="${n(ty + 3)}">${side > 0 ? '.,' : ',.'}</text>`);
+    });
   });
 
-  // each tower shudders a little when a block lands on it, the nearest at each hammer
-  // blow too; its flag is a pole on its top left block with the repo's name flying from it
+  const lit = [];                                  // [time each building is done]
   const built = towers.map((t, ti) => {
+    const g = sites[ti];
     const jolt = [[0, 0, 0]];
     if (ti === 0) ev.hits.forEach((h) => jolt.push([h, 0, 0], [h + .03, 1.6, 0], [h + .09, -.8, 0], [h + .15, 0, 0]));
-    landings[ti].forEach((l) => jolt.push([l - .01, 0, 0], [l + .03, 0, 1.2], [l + .1, 0, 0]));
+    landings[ti].forEach((l) => jolt.push([l - .01, 0, 0], [l + .03, 0, 1.5], [l + .12, 0, 0]));
     jolt.sort((a, b) => a[0] - b[0]);
     once(`kj${ti}`, [...jolt, [A.dur, 0, 0]].map(([at_, x, y]) => [at_, `transform:translate(${x}px,${y}px)`]));
-    const up = ev.flags[ti] ?? Math.max(...landings[ti]) + .15;
-    const top = GY - Math.ceil(t.blocks.length / TOWERS.cols) * CH, poleX = TOWERS.xs[ti] + CW / 2;
+    const up = ev.flags[ti] ?? Math.max(...landings[ti]) + .15, done = up + .35;
+    lit.push(done);
+
+    // the pieces, each dropping in at its landing; its panes light once the building is done
+    const panes = [];
+    const html = t.pieces.map((piece, pi) => {
+      const pc = pieces.find((q) => q.tower === ti && q.pi === pi), glyphs = new Glyphs();
+      let own = '';
+      piece.forEach(([text, roles], k) => {
+        const y = GY - (pc.row0 + k) * CH - CH / 2 + 1;
+        [...text].forEach((ch, c) => {
+          if (ch === ' ') return;
+          const x = g.left + c * CW + CW / 2, role = roles[c];
+          if (role === 'W' || role === 'L') {
+            panes.push({ lamp: role === 'L' });
+            own += `<text class="pn${ti}_${panes.length - 1} pane" x="${n(x)}" y="${n(y)}">#</text>`;
+          } else glyphs.add(x, y, ch, rgb(...ROLE[role]), role === 'o' ? 'hb' : '');
+        });
+      });
+      const drop = 'transform:translateY(-7px)';
+      once(`bv${ti}_${pi}`, [[0, `opacity:0;${drop};animation-timing-function:step-end`], [pc.land, `opacity:1;${drop}`],
+        [pc.land + .1, 'opacity:1;transform:translateY(0)'], [A.dur, 'opacity:1;transform:translateY(0)']]);
+      return `<g class="bv${ti}_${pi}">${glyphs.render()}${own}</g>`;
+    }).join('');
+    // the panes light in a shuffled order, a beat apart
+    const order = panes.map((_, k) => k);
+    for (let k = order.length - 1; k > 0; k--) { const j = Math.floor(rand() * (k + 1)); [order[k], order[j]] = [order[j], order[k]]; }
+    panes.forEach((p, k) => {
+      const on = done + .12 * order.indexOf(k), glow = p.lamp ? C.ember : C.warm;
+      once(`pn${ti}_${k}`, [[0, `fill:${rgb(DARK_PANE)}`], [on, `fill:${rgb(DARK_PANE)}`], [on + .1, `fill:${rgb(glow)}`], [A.dur, `fill:${rgb(glow)}`]]);
+    });
+    const lampAt = (() => {                         // the lamp's place, for the beam
+      for (const [pi, piece] of t.pieces.entries()) {
+        const pc = pieces.find((q) => q.tower === ti && q.pi === pi);
+        for (const [k, [, roles]] of piece.entries()) {
+          const c = roles.indexOf('L');
+          if (c >= 0) return { x: g.left + c * CW + CW / 2, y: GY - (pc.row0 + k) * CH - CH / 2 + 1 };
+        }
+      }
+      return null;
+    })();
+
+    // what a finished building does for good: the lighthouse sweeps its beam, the
+    // windmill turns its sails (each shown from the building's finish, running from load)
+    let alive = '';
+    if (t.kind === 'lighthouse') {
+      const lamp = lampAt;
+      once(`lb${ti}`, [[0, 'opacity:0'], [done + .4, 'opacity:0'], [done + 1, 'opacity:1'], [A.dur, 'opacity:1']]);
+      alive = `<g class="lb${ti}"><circle class="lfl" cx="${n(lamp.x)}" cy="${n(lamp.y)}" r="16" fill="url(#lh)"/>` +
+        `<g transform="translate(${n(lamp.x)},${n(lamp.y)})"><polygon class="lbs" points="0,-2 ${BEAM.len},-${BEAM.half} ${BEAM.len},${BEAM.half} 0,2" fill="url(#bm)"/></g></g>`;
+    } else if (t.kind === 'windmill') {
+      once(`sv${ti}`, [[0, 'opacity:0'], [done, 'opacity:0'], [done + .3, 'opacity:1'], [A.dur, 'opacity:1']]);
+      const arms = [0, 1, 2, 3].map((k) => `<g transform="rotate(${k * 90})">${bone(SAIL_R, 'sl')}` +
+        `<g transform="translate(0,5)">${bone(SAIL_R - 9, 'sc', 9, '=')}</g></g>`).join('');
+      alive = `<g class="sv${ti}"><g transform="translate(${n(g.hub.x)},${n(g.hub.y)})"><g class="spin">${arms}</g></g></g>`;
+    }
+
+    // the flag: a pole, a pennant and the repo's name, raised when the building is done
     once(`kg${ti}`, [[0, 'opacity:0;transform:translateY(12px)'], [up, 'opacity:0;transform:translateY(12px)'],
       [up + .35, 'opacity:1;transform:translateY(0)'], [A.dur, 'opacity:1;transform:translateY(0)']]);
-    return `<g class="kj${ti}">${blockEls[ti].join('')}</g>` +
-      `<g class="kg${ti}"><text fill="${rgb(C.stone, .8)}" x="${n(poleX)} ${n(poleX)}" y="${n(top - CH / 2)} ${n(top - CH * 1.5)}">||</text>` +
-      `<text fill="${rgb(C.pink)}" x="${n(poleX + CW)}" y="${n(top - CH * 1.5)}">&gt;</text>` +
-      `<text class="fg" fill="${rgb(C.cream)}" x="${n(poleX + CW * 2.2)}" y="${n(top - CH * 1.5)}">${esc(t.repo)}</text></g>`;
+    const f = g.flag, poleYs = Array.from({ length: f.rows }, (_, k) => n(f.base - CH / 2 - k * CH)), flagY = n(f.base - CH * (f.rows - .5));
+    const flag = `<g class="kg${ti}"><text fill="${rgb(C.stone, .8)}" x="${poleYs.map(() => n(f.x)).join(' ')}" y="${poleYs.join(' ')}">${'|'.repeat(f.rows)}</text>` +
+      `<text fill="${rgb(C.pink)}" x="${n(f.x + CW)}" y="${flagY}">&gt;</text>` +
+      `<text class="fg" fill="${rgb(C.cream)}" x="${n(f.x + CW * 2.2)}" y="${flagY}">${esc(t.repo)}</text></g>`;
+    // the beam shines from behind its own tower; the sails turn in front of the mill
+    const body = `<g class="kj${ti}">${html}</g>`;
+    return t.kind === 'windmill' ? `${body}${alive}${flag}` : `${alive}${body}${flag}`;
   });
+  css.push(`.spin{animation:spin 5s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}` +
+    `.lbs{animation:sweep ${BEAM.period}s ease-in-out infinite}` +
+    `@keyframes sweep{0%,100%{transform:scaleX(1);opacity:.55}25%{transform:scaleX(.04);opacity:1}50%{transform:scaleX(-1);opacity:.55}75%{transform:scaleX(.04);opacity:0}}` +
+    `.lfl{animation:flare ${BEAM.period}s ease-in-out infinite}@keyframes flare{0%,50%,100%{opacity:.45}25%{opacity:1}75%{opacity:.15}}`);
 
   // the meteor: a short streak down the sky as he cheers, and once each roast loop
   const M = { x: 300, y: 12, dx: -140, dy: 58 };
@@ -640,18 +767,21 @@ function scene({ towers }) {
     `.bn{font-size:${LIMB_PX}px;font-weight:700}.hd{font-size:17px;font-weight:700}.hm{font-size:13px;font-weight:700;fill:${rgb(C.stone)}}`,
     `.near{fill:${rgb(C.star)}}.far{fill:${rgb(C.star, .58)}}.hd{fill:${rgb(C.star)}}.mt{font-size:13px}`,
     `.stk{fill:${rgb([119, 102, 74])}}.mw{font-size:13px;font-weight:700}.mfl{font-size:11px;font-weight:700}`,
+    `.pane,.hb{font-weight:700}.sl,.sc{font-size:${LIMB_PX}px;font-weight:700}.sl{fill:${rgb(C.stone, .85)}}.sc{fill:${rgb(C.canvas, .8)}}`,
   );
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" ` +
     `aria-label="building stuff: a stickman builds my top projects, ${esc(towers.map((t) => t.repo).join(', '))}">` +
     `<defs><radialGradient id="mh"><stop offset="0" stop-color="${rgb(C.moon)}" stop-opacity=".2"/><stop offset="1" stop-color="${rgb(C.moon)}" stop-opacity="0"/></radialGradient>` +
-    `<radialGradient id="fh"><stop offset="0" stop-color="${rgb(C.warm)}" stop-opacity=".3"/><stop offset="1" stop-color="${rgb(C.warm)}" stop-opacity="0"/></radialGradient></defs>` +
+    `<radialGradient id="fh"><stop offset="0" stop-color="${rgb(C.warm)}" stop-opacity=".3"/><stop offset="1" stop-color="${rgb(C.warm)}" stop-opacity="0"/></radialGradient>` +
+    `<radialGradient id="lh"><stop offset="0" stop-color="${rgb(C.ember)}" stop-opacity=".7"/><stop offset="1" stop-color="${rgb(C.ember)}" stop-opacity="0"/></radialGradient>` +
+    `<linearGradient id="bm"><stop offset="0" stop-color="${rgb(C.ember)}" stop-opacity=".5"/><stop offset="1" stop-color="${rgb(C.ember)}" stop-opacity="0"/></linearGradient></defs>` +
     `<style>${css.join('')}</style>` +
     `<rect width="${W}" height="${H}" rx="8" fill="${C.bg}"/>` +
     `<circle cx="${MOON.x}" cy="${MOON.y}" r="34" fill="url(#mh)"/>${sky.render()}${moon.render()}` +
     `<text class="ty" x="${TEXT.x}" y="${TEXT.y}">${title}</text>` +
     `<circle class="gl" cx="${FIRE_X}" cy="${GY - 12}" r="42" fill="url(#fh)"/>` +
     `${ground.render()}${props.render()}<g class="fa">${flames[0].render()}</g><g class="fb">${flames[1].render()}</g>${flies.join('')}` +
-    `${built.join('')}${meteor}${figure}${roast}</svg>\n`;
+    `${built.join('')}${dust.join('')}${bricks.join('')}${meteor}${figure}${roast}</svg>\n`;
 }
 
 const data = load();
@@ -660,4 +790,4 @@ const dist = path.join(__dirname, '..', 'dist');
 fs.mkdirSync(dist, { recursive: true });
 fs.writeFileSync(path.join(dist, 'scene.svg'), out);
 console.log(`scene.svg: ${(out.length / 1024).toFixed(1)} KB; towers ` +
-  data.towers.map((t) => `${t.repo} (${t.lines} lines, ${t.blocks.length} blocks)`).join(', '));
+  data.towers.map((t) => `${t.repo} (${t.lines} lines: ${t.kind}, ${t.floors} floors)`).join(', '));

@@ -10,9 +10,9 @@
 
 <!-- the build site — a flat night scene in the site's look. "building
      stuff" types out once in its sky, then the _ blinks forever. the
-     stickman builds my top three projects (the panel below), towers
-     sized by their lines, then goes to roast marshmallows by the fire
-     for good, as on the site. one image for both themes, drawn by
+     stickman builds my top three projects (the panel below) as a keep,
+     a lighthouse and a windmill, floors by their lines, then goes to
+     roast marshmallows by the fire for good, as on the site. one image for both themes, drawn by
      scripts/scene.js from the loc action's data, refreshed daily.
      (typing.svg / typing-dark.svg are the old standalone title.) -->
 <p align="center">
