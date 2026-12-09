@@ -10,13 +10,13 @@
 
 <!-- the build site — a flat night scene in the site's look. "building
      stuff" types out once in its sky, then the _ blinks forever. the
-     stickman builds a tower for each of my three latest repos, a block
-     per recent commit in its language's colour; the ground is this
-     year's lines by language. one image for both themes, drawn by
+     stickman builds my top three projects (the panel below), towers
+     sized by their lines, then goes to roast marshmallows by the fire
+     for good, as on the site. one image for both themes, drawn by
      scripts/scene.js from the loc action's data, refreshed daily.
      (typing.svg / typing-dark.svg are the old standalone title.) -->
 <p align="center">
-  <img alt="building stuff_ — a stickman builds my three latest repos, one block per commit"
+  <img alt="building stuff_ — a stickman builds my top three projects, then roasts marshmallows"
        src="https://raw.githubusercontent.com/jakedamico/jakedamico/output/scene.svg" />
 </p>
 

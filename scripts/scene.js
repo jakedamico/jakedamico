@@ -1,20 +1,20 @@
 // Draws the README's build site: a flat, side-on night scene in jakedami.co's look (the
 // riverkeep palette, everything a monospace character) with "building stuff_" typed in
-// its sky. A stickman builds towers from real data, read from ../loc-data.json, which
-// scripts/loc-stats.js writes just before this runs:
-//   - a tower for each of the three repos I committed to most recently, nearest first,
-//     each named on the flag it gets when it is done (a private repo is named only if
-//     the top-projects panel already shows it; this profile repo is never one);
-//   - every block is one of that repo's newest commits, oldest at the bottom, in the
-//     colour of the language most of its lines are in;
-//   - the ground is this year's lines by language: the big languages are its layers
-//     (rows by share), the small ones ores scattered through them.
+// its sky. A stickman builds a tower for each of my top three projects by lines committed
+// this year, the same three, in the same order, as the top-projects panel under it (both
+// read byRepo in ../loc-data.json, which scripts/loc-stats.js writes just before this
+// runs). The biggest tower is TOWERS.cols x TOWERS.rows blocks and the others are cut to
+// their share of its lines, so the towers stand like the panel's bars; each is named on
+// the flag it gets when it is done. (Language layers in the ground and blocks coloured by
+// language were tried first and dropped, Dec 8 2026: they did not read.)
 // The stickman is the site's figure (portfolio/themes/folk.js): a skeleton whose bones
 // are runs of '-' turned along each bone. Here every joint is a nested group that CSS
 // keyframes rotate; the choreography is simulated below and written out as keyframes.
-// One loop: pick a block from the pile and toss it onto a tower, tower by tower; the
-// nearest one gets hammered before its flag goes up, the others' flags rise as their last
-// block lands; then a cheer and a meteor, the towers fade, and it starts again.
+// The build plays once, when the image loads: he picks a block from the pile and tosses it
+// onto a tower, tower by tower; the nearest one gets hammered before its flag goes up, the
+// others' flags rise as their last block lands; a cheer and a meteor. The towers stay.
+// Then he walks to the campfire and roasts marshmallows for good, as on the site: a loop
+// in which the first one catches fire and the second toasts golden.
 // One image for both GitHub themes: a night window, like the site.
 //
 //   node scripts/loc-stats.js && node scripts/scene.js      -> dist/scene.svg
@@ -22,12 +22,9 @@
 const fs = require('fs');
 const path = require('path');
 
-const PROFILE_REPO = 'jakedamico';     // never the tower: this repo is the README itself
-const TOP_SHOWN = 8;                   // how many repos the top-projects panel names
-
 // ── layout (px) ────────────────────────────────────────────────────────────
 const W = 880, CW = 8, CH = 14, COLS = W / CW;
-const SKY_ROWS = 9, STRATA_ROWS = 4, PAD_Y = 6;
+const SKY_ROWS = 9, STRATA_ROWS = 2, PAD_Y = 6;
 const GY = PAD_Y + SKY_ROWS * CH;            // top of the grass row
 const FEET = GY + 3;                         // where feet stand, a little into the grass
 const H = GY + (1 + STRATA_ROWS) * CH + PAD_Y;
@@ -48,15 +45,10 @@ const C = {
   blue: [119, 179, 200], fly: [219, 231, 139], ember: [255, 206, 103], moss: [98, 129, 86],
   shrub: [89, 139, 78], bark: [176, 111, 60], canvas: [184, 161, 122], earth: [140, 112, 77],
 };
-// a layer language's ground colour, glyphs and block colour; then the ores' colours
-const LAYERS = [
-  { ground: C.earth, glyphs: ':.;%:,', block: [205, 168, 118] },
-  { ground: C.rock, glyphs: '#%=#&', block: [142, 178, 190] },
-  { ground: C.moss, glyphs: '&#@%', block: [146, 184, 128] },
-];
-const ORES = [C.ember, C.pink, C.lilac, C.blue, C.fly, C.cream];
-const NEUTRAL = [150, 165, 172];             // a block whose commit has no counted language
-const LAYER_MIN = 0.12;                      // a language needs this share to be a layer
+// the ground's rows under the grass (colour and glyphs), and each tower's block colour
+const GROUND = [{ colour: C.earth, glyphs: ':.;%:,' }, { colour: C.rock, glyphs: '#%=#&' }];
+const TOWER_COLOURS = [[205, 168, 118], [142, 178, 190], [146, 184, 128]];
+const NEUTRAL = [150, 165, 172];             // the supply pile's blocks
 
 // ── the figure (px; folk.js RIG at 11 px a unit) ───────────────────────────
 const U = 11;
@@ -72,7 +64,21 @@ const POSES = {
   raise:  { lean: -.08, aU: 2.9, aL: .95, bU: .45, bL: .9, aT: .16, aS: -.1, bT: -.16, bS: 0 },
   strike: { lean: .24, aU: 1.3, aL: .1, bU: .5, bL: .8, aT: .2, aS: -.15, bT: -.2, bS: 0 },
   cheer:  { lean: -.1, aU: 2.75, aL: .12, bU: 3.5, bL: -.12, aT: .12, aS: 0, bT: -.12, bS: 0 },
+  // folk.js's roast: one hand holds the stick out over the fire
+  roast:  { lean: .07, aU: .72, aL: .40, bU: .05, bL: .25, aT: .28, aS: -.05, bT: -.26, bS: -.12 },
 };
+// The roast pose for a stick raised r (0 out over the fire, 1 upright at his mouth), and
+// leaning in to blow (b 0..1): the near hand comes up and in as the stick rises.
+const roastPose = (r, b = 0) => ({ ...POSES.roast, lean: POSES.roast.lean + .16 * b,
+  aU: POSES.roast.aU + .33 * r, aL: POSES.roast.aL + .8 * r });
+// The stick: its length, the angle above level it is lifted to, and the point over the
+// flames its tip reaches when lowered.
+const STICK = { len: 34, up: 1.36 };
+const STICK_TIP = () => ({ x: FIRE_X + 2, y: GY - 30 });
+// The marshmallow: white, then golden, then toasted; charred after it has burned.
+const MALLOW = { white: [246, 241, 228], golden: [236, 196, 112], toasted: [196, 140, 74], charred: [74, 60, 50] };
+const toastColour = (d) => (d < .55 ? MALLOW.white.map((v, i) => mix(v, MALLOW.golden[i], d / .55))
+  : MALLOW.golden.map((v, i) => mix(v, MALLOW.toasted[i], (d - .55) / .45)));
 const WALK = { stride: .42, knee: .70, arm: .45, speed: 56 };   // folk.js WALK; px a second
 
 // ── helpers ────────────────────────────────────────────────────────────────
@@ -126,30 +132,17 @@ class Glyphs {
 // ── data ───────────────────────────────────────────────────────────────────
 function load() {
   const d = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'loc-data.json'), 'utf8'));
-  const total = Object.values(d.byLang).reduce((a, b) => a + b, 0);
-  const langs = Object.entries(d.byLang).sort((a, b) => b[1] - a[1]).map(([name, lines]) => ({ name, share: lines / total }));
-  // layers: the big languages, in order; ores: the rest worth showing
-  const layers = langs.filter((l) => l.share >= LAYER_MIN).slice(0, LAYERS.length);
-  if (!layers.length) layers.push(langs[0]);
-  layers.forEach((l, i) => Object.assign(l, LAYERS[i], { layer: true }));
-  const ores = langs.filter((l) => !l.layer && l.share >= 0.005).slice(0, ORES.length);
-  ores.forEach((l, i) => Object.assign(l, { block: ORES[i] }));
-  const colour = new Map([...layers, ...ores].map((l) => [l.name, l.block]));
-
-  // the towers: the repos of my newest commits that may be named in public
-  const shown = new Set(Object.entries(d.byRepo).sort((a, b) => b[1] - a[1]).slice(0, TOP_SHOWN).map(([k]) => k));
-  const priv = new Set(d.private || []);
-  const towers = Object.entries(d.recent || {})
-    .filter(([name]) => name !== PROFILE_REPO && (!priv.has(name) || shown.has(name)))
-    .sort((a, b) => b[1][0].at - a[1][0].at)
-    .slice(0, TOWERS.xs.length)
-    .map(([name, commits]) => ({
-      repo: name.toLowerCase(),
-      blocks: commits.slice(0, TOWERS.cols * TOWERS.rows).reverse()        // oldest first: the bottom
-        .map((c) => ({ lang: c.lang, fill: rgb(colour.get(c.lang) || NEUTRAL) })),
-    }));
-  if (!towers.length) throw new Error('loc-data.json has no recent commits to build from');
-  return { layers, ores, towers };
+  // the top-projects panel's order: byRepo by lines, biggest first, names lowercased
+  const top = Object.entries(d.byRepo).sort((a, b) => b[1] - a[1]).slice(0, TOWERS.xs.length);
+  if (!top.length) throw new Error('loc-data.json has no repos to build');
+  const most = TOWERS.cols * TOWERS.rows;
+  const towers = top.map(([name, lines], i) => ({
+    repo: name.toLowerCase(),
+    lines,
+    blocks: Array.from({ length: Math.max(1, Math.round((lines / top[0][1]) * most)) },
+      () => ({ fill: rgb(TOWER_COLOURS[i]) })),
+  }));
+  return { towers };
 }
 
 // ── choreography ───────────────────────────────────────────────────────────
@@ -158,21 +151,22 @@ function load() {
 function choreograph(counts) {
   const segs = [];
   let T = 0;
-  const cur = { x: XS, face: 1, pose: POSES.rest, hammer: 0 };
+  const cur = { x: XS, face: 1, pose: POSES.rest, hammer: 0, stick: 0, raise: 0 };
   const ev = { picks: [], tosses: [], hits: [], flags: [] };
   const blend = (a, b, t) => Object.fromEntries(Object.keys(a).map((k) => [k, mix(a[k], b[k], t)]));
   // kind: 'ease' (one pose eased into another: two keyframes do it), 'walk' (sampled),
-  // or 'hold'; from is the pose it starts in
+  // or 'hold'
   const seg = (dur, fn, kind = 'hold') => {
-    const { x, face, hammer, pose } = cur;
-    segs.push({ t0: T, t1: T + dur, kind, from: pose, fn: (u, st) => { Object.assign(st, { x, face, hammer, pose, hop: 0 }); fn(u, st); } });
+    const { x, face, hammer, pose, stick, raise } = cur;
+    segs.push({ t0: T, t1: T + dur, kind, fn: (u, st) => { Object.assign(st, { x, face, hammer, pose, hop: 0, stick, raise }); fn(u, st); } });
     T += dur;
   };
-  const to = (name, dur) => {
-    const from = cur.pose, P = POSES[name];
+  const toPose = (P, dur) => {
+    const from = cur.pose;
     seg(dur, (u, st) => { st.pose = blend(from, P, ease(u)); }, 'ease');
     cur.pose = P;
   };
+  const to = (name, dur) => toPose(POSES[name], dur);
   const hold = (dur) => seg(dur, () => {});
   // legs and arms swing with the distance covered, so the feet do not skate
   const cycle = 4 * (RIG.thigh + RIG.shin) * Math.sin(WALK.stride);
@@ -214,11 +208,94 @@ function choreograph(counts) {
   to('cheer', .25);
   for (let i = 0; i < 2; i++) seg(.3, (u, st) => { st.hop = 6 * 4 * u * (1 - u); });
   ev.meteor = T - .5;
-  hold(.6);
+  hold(.5);
   to('rest', .3);
-  ev.fade = T;
-  hold(1.5);
+  // then to the fire: he picks up a stick there, stands with a fresh marshmallow held up
+  // and lowers it over the flames, where roastLoop() takes over
+  walk(fireSpot());
+  to('pick', .3);
+  ev.stick = T;
+  cur.stick = 1; cur.raise = 1;
+  toPose(roastPose(1), .45);
+  seg(.7, (u, st) => { st.raise = mix(1, 0, ease(u)); st.pose = roastPose(st.raise); }, 'ease');
+  cur.raise = 0; cur.pose = roastPose(0);
   return { segs, ev, dur: T };
+}
+
+// Where he stands to roast: right of the fire, facing it, so that the lowered stick's tip
+// is over the flames.
+function fireSpot() {
+  const { handA } = reach(roastPose(0)), tip = STICK_TIP();
+  const dy = tip.y - (FEET + handA.y);
+  return tip.x + handA.x + Math.sqrt(Math.max(0, STICK.len * STICK.len - dy * dy));
+}
+
+// The roast, looped for good once the build is done: folk.js's roast() as a fixed script.
+// The first marshmallow catches fire: he waves it about, leans in and blows it out, and
+// stares at the charred lump before eating it anyway; the next one toasts golden. Returns
+// the segments and the marshmallow's colour, flame and smoke over the loop.
+function roastLoop() {
+  const segs = [];
+  let T = 0, r = 0, b = 0;                         // the stick's raise, the blow lean
+  const x = fireSpot();
+  const mallow = [[0, MALLOW.white, 1]], flame = [[0, 0]], smoke = [[0, 0]], ev = { eats: [] };
+  const seg = (dur, fn, kind = 'hold') => {
+    const r0 = r, b0 = b;
+    segs.push({ t0: T, t1: T + dur, kind, fn: (u, st) => {
+      Object.assign(st, { x, face: -1, hammer: 0, hop: 0, stick: 1, raise: r0, blow: b0 });
+      fn(u, st);
+      st.pose = roastPose(st.raise, st.blow);
+    } });
+    T += dur;
+  };
+  const move = (r1, b1, dur) => {
+    const r0 = r, b0 = b;
+    seg(dur, (u, st) => { st.raise = mix(r0, r1, ease(u)); st.blow = mix(b0, b1, ease(u)); }, 'ease');
+    r = r1; b = b1;
+  };
+  const hold = (dur) => seg(dur, () => {});
+  // held over the coals, bobbing a little, while it browns from d0 to d1
+  const toast = (dur, d0, d1) => {
+    mallow.push([T, toastColour(d0), 1], [T + dur, toastColour(d1), 1]);
+    seg(dur, (u, st) => { st.raise = .03 * Math.sin(u * Math.PI * 3); }, 'sample');
+  };
+  // lifted up to his mouth and eaten, the stick rested while he chews, then a fresh one
+  const eat = () => {
+    move(1, 0, .8);
+    ev.eats.push(T);
+    const c = mallow[mallow.length - 1][1];
+    mallow.push([T - .02, c, 1], [T, c, 0]);
+    move(.4, 0, .5);
+    hold(1.3);
+    mallow.push([T - .02, MALLOW.white, 0], [T, MALLOW.white, 1]);
+    move(0, 0, .7);
+  };
+
+  toast(3.5, 0, .5);
+  flame.push([T, 0]);
+  move(.2, 0, .6);                                 // it catches: a small lift as it goes up
+  flame.push([T, 1]);
+  mallow.push([T, C.fire, 1]);
+  const wr = r, WAVE = 2;
+  seg(WAVE, (u, st) => {                           // waved about, to put it out
+    const age = u * WAVE;
+    st.raise = mix(wr, .5 + .28 * Math.sin(age * 12), Math.min(1, age / .2));
+  }, 'sample');
+  r = .5 + .28 * Math.sin(WAVE * 12);
+  move(.8, 1, .3);                                 // leans in to blow it out
+  ev.blow = [T, T + 1.1];
+  hold(1.1);
+  flame.push([T - 1.1, 1], [T, 0]);
+  mallow.push([T - .02, C.fire, 1], [T, MALLOW.charred, 1]);
+  smoke.push([T - .02, 0], [T, 1]);
+  move(.55, 0, .4);                                // a long look at the charred lump
+  hold(1.4);
+  eat();
+  smoke.push([ev.eats[0] + .6, 0]);
+  toast(5, 0, 1);                                  // the next one toasts golden
+  ev.meteor = T - 2.5;
+  eat();
+  return { segs, dur: T, mallow, flame, smoke, ev };
 }
 
 // Where the pose puts things, relative to the feet, facing right, y up negative.
@@ -231,7 +308,9 @@ function reach(p) {
     y: sy + Math.cos(u) * RIG.upper + Math.cos(u + l) * RIG.lower,
   });
   const a = hand(p.aU, p.aL), b = hand(p.bU, p.bL);
-  return { hip, hands: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+  const reachHead = RIG.torso + RIG.head;
+  return { hip, hands: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, handA: a,
+    head: { x: Math.sin(p.lean) * reachHead, y: -hip - Math.cos(p.lean) * reachHead } };
 }
 
 // Keeps only the samples a straight line between its neighbours would miss by more than
@@ -256,18 +335,27 @@ function thin(rows, tol) {
 }
 
 // ── draw ───────────────────────────────────────────────────────────────────
-function scene({ layers, ores, towers }) {
+function scene({ towers }) {
   const blocks = towers.flatMap((t, ti) => t.blocks.map((b, j) => ({ ...b, tower: ti, j })));
   const rand = random(blocks.length * 977 + towers[0].repo.length * 131 + 7);
-  const { segs, ev, dur } = choreograph(towers.map((t) => t.blocks.length));
+  // A: the build, played once and held at its end; B: the roast, looped for good after it
+  const A = choreograph(towers.map((t) => t.blocks.length)), B = roastLoop();
+  const ev = A.ev;
   const css = [];
-  const pct = (t) => `${n(Math.max(0, Math.min(100, (100 * t) / dur)))}%`;
-  // a keyframed animation over the whole loop: frames are [t, cssText] rows
-  const anim = (name, frames, timing = 'linear') => {
-    css.push(`@keyframes ${name}{${frames.map(([t, v]) => `${pct(t)}{${v}}`).join('')}}` +
-      `.${name}{animation:${name} ${n(dur * 1000)}ms ${timing} infinite}`);
-    return name;
+  const ms = (sec) => `${n(sec * 1000)}ms`;
+  // keyframes over a phase: rows are [t (s into the phase), cssText]
+  const keys = (name, rows, P) => css.push(`@keyframes ${name}{${rows.map(([t, v]) =>
+    `${n(Math.max(0, Math.min(100, (100 * t) / P.dur)))}%{${v}}`).join('')}}`);
+  // a class running keyframes in A (once, holding the last frame) and/or B (from A's end,
+  // forever; it overrides A's held frame): parts are [keyframes, 'A' or 'B', timing]
+  const play = (cls, parts, extra = '') => {
+    const list = (f) => parts.map(f).join(',');
+    css.push(`.${cls}{${extra}animation-name:${list((q) => q[0])};animation-duration:${list((q) => ms((q[1] === 'A' ? A : B).dur))};` +
+      `animation-delay:${list((q) => (q[1] === 'A' ? '0ms' : ms(A.dur)))};animation-iteration-count:${list((q) => (q[1] === 'A' ? '1' : 'infinite'))};` +
+      `animation-fill-mode:${list((q) => (q[1] === 'A' ? 'forwards' : 'none'))};animation-timing-function:${list((q) => q[2] || 'linear')}}`);
+    return cls;
   };
+  const once = (name, rows, timing) => { keys(name + 'a', rows, A); return play(name, [[name + 'a', 'A', timing]]); };
 
   // sky: stars keep clear of the title, the moon and where the towers and flags rise
   const sky = new Glyphs();
@@ -302,53 +390,17 @@ function scene({ layers, ores, towers }) {
     }
   }
 
-  // ground: a grass row, then the layers (rows by share), ores, and their names
+  // ground: a grass row (a foundation under each tower), then plain earth and rock
   const ground = new Glyphs();
-  const taken = new Set();                           // cells a label covers
   const cell = (c, r) => [c * CW + CW / 2, GY + r * CH + CH / 2];
-  const rows = [];                                   // strata row -> layer
-  const want = layers.map((l) => (l.share / layers.reduce((a, b) => a + b.share, 0)) * STRATA_ROWS);
-  const got = want.map((w) => Math.max(1, Math.floor(w)));
-  while (got.reduce((a, b) => a + b, 0) < STRATA_ROWS) got[want.map((w, i) => w - got[i]).reduce((b, v, i, arr) => (v > arr[b] ? i : b), 0)]++;
-  while (got.reduce((a, b) => a + b, 0) > STRATA_ROWS) got[got.indexOf(Math.max(...got))]--;
-  layers.forEach((l, i) => { for (let k = 0; k < got[i]; k++) rows.push(l); });
-  const label = (text, row, right, fill) => {
-    const c0 = right - text.length;
-    for (let c = c0 - 1; c <= right; c++) taken.add(`${c},${row}`);
-    ground.add(c0 * CW + CW / 2, GY + row * CH + CH / 2, text, fill, 'lb');
-  };
-  let last = null;
-  rows.forEach((l, i) => {
-    if (l !== last) label(`${l.name} ${Math.round(l.share * 100)}%`, i + 1, COLS - 2, rgb(l.block));
-    last = l;
-  });
-  // the ores' names share one cleared strip at the left of the bottom row
-  let lc = 2;
-  for (const o of ores) {
-    const text = `* ${o.name}`;
-    if (lc + text.length > COLS - 26) break;
-    ground.add(lc * CW + CW / 2, GY + STRATA_ROWS * CH + CH / 2, text, rgb(o.block, .85), 'lb');
-    lc += text.length + 2;
-  }
-  if (lc > 2) for (let c = 0; c < lc; c++) taken.add(`${c},${STRATA_ROWS}`);
-  const oreAt = new Map();
-  const cells = COLS * STRATA_ROWS;
-  for (const o of ores) {
-    for (let k = Math.max(2, Math.round(o.share * cells * .6)); k > 0; k--) {
-      const c = Math.floor(rand() * COLS), r = 1 + Math.floor(Math.sqrt(rand()) * STRATA_ROWS);
-      if (!taken.has(`${c},${r}`)) oreAt.set(`${c},${r}`, o);
-    }
-  }
   const plots = TOWERS.xs.slice(0, towers.length).map((x) => [x, x + TOWERS.cols * TOWERS.bw]);
   for (let c = 0; c < COLS; c++) {
     const [x, y] = cell(c, 0);
-    if (plots.some(([a, b]) => x > a && x < b)) ground.add(x, y - 3, '=', rgb(C.stone, .42));   // a tower's foundation
+    if (plots.some(([a, b]) => x > a && x < b)) ground.add(x, y - 3, '=', rgb(C.stone, .42));
     else ground.add(x, y - 1, '"\'",\'"'[Math.floor(rand() * 6)], rgb(rand() < .2 ? C.shrub : C.grass, .5 + rand() * .3));
     for (let r = 1; r <= STRATA_ROWS; r++) {
-      if (taken.has(`${c},${r}`)) continue;
-      const [gx, gy] = cell(c, r), l = rows[r - 1], o = oreAt.get(`${c},${r}`);
-      if (o) ground.add(gx, gy, '*', rgb(o.block, .62 + rand() * .2));
-      else ground.add(gx, gy, l.glyphs[Math.floor(rand() * l.glyphs.length)], rgb(l.ground, [.34, .44, .54][Math.floor(rand() * 3)]));
+      const [gx, gy] = cell(c, r), g = GROUND[(r - 1) % GROUND.length];
+      ground.add(gx, gy, g.glyphs[Math.floor(rand() * g.glyphs.length)], rgb(g.colour, [.34, .44, .54][Math.floor(rand() * 3)]));
     }
   }
 
@@ -378,38 +430,56 @@ function scene({ layers, ores, towers }) {
     flies.push(`<text class="ff${i}" fill="${rgb(C.fly)}" x="${n(x)}" y="${n(y)}">.</text>`);
   }
 
-  // ── simulate the figure ──────────────────────────────────────────────────
-  const DT = 1 / 30, frames = [];
-  let si = 0;
-  for (let t = 0; t <= dur + 1e-9; t += DT) {
-    while (si < segs.length - 1 && t >= segs[si].t1) si++;
-    const s = segs[si], st = {};
-    s.fn(Math.max(0, Math.min(1, (t - s.t0) / (s.t1 - s.t0))), st);
-    frames.push({ t: Math.min(t, dur), ...st, ...reach(st.pose) });
-  }
-  frames[frames.length - 1].t = dur;
-  const track = (name, tol, row, fmt) => anim(name, thin(frames.map((f) => [f.t, ...row(f)]), tol).map(([t, ...v]) => [t, `transform:${fmt(...v)}`]));
-  // a joint: a keyframe where each segment starts, eased to the next by the animation's
-  // own ease-in-out, and thinned samples, marked linear, through a walk
-  const rot = (name, f) => {
-    const rows = [];
-    for (const s of segs) {
-      if (s.kind === 'walk') {
-        const st = {};
-        const at_ = (u) => { s.fn(u, st); return f(st.pose); };
-        const steps = Math.max(2, Math.ceil((s.t1 - s.t0) / DT));
-        thin(Array.from({ length: steps + 1 }, (_, i) => [mix(s.t0, s.t1, i / steps), at_(i / steps)]), .7)
-          .slice(0, -1).forEach(([t, v]) => rows.push([t, v, ';animation-timing-function:linear']));
-      } else rows.push([s.t0, f(s.from), '']);
-    }
-    rows.push([dur, f(POSES.rest), '']);
-    const same = (a, b) => Math.abs(a[1] - b[1]) < .05;
-    const kept = rows.filter((r, i) => !(i && i < rows.length - 1 && same(rows[i - 1], r) && same(rows[i + 1], r)));
-    return anim(name, kept.map(([t, v, tf]) => [t, `transform:rotate(${+v.toFixed(1)}deg)${tf}`]), 'ease-in-out');
+  // ── simulate the figure, each phase ─────────────────────────────────────
+  const DT = 1 / 30;
+  const simulate = (P) => {
+    const frames = [];
+    let si = 0;
+    const at = (t) => {
+      while (si < P.segs.length - 1 && t >= P.segs[si].t1) si++;
+      const s = P.segs[si], st = {};
+      s.fn(Math.max(0, Math.min(1, (t - s.t0) / (s.t1 - s.t0))), st);
+      return { t, ...st, ...reach(st.pose) };
+    };
+    for (let t = 0; t < P.dur - 1e-6; t += DT) frames.push(at(t));
+    frames.push(at(P.dur));
+    return frames;
   };
-  const p = (k) => (pose) => deg(pose[k]);
+  A.frames = simulate(A);
+  B.frames = simulate(B);
+  // a value thinned over a phase's frames, as keyframes of cssText
+  const track = (P, tol, row, fmt) => thin(P.frames.map((f) => [f.t, ...row(f)]), tol).map(([t, ...v]) => [t, fmt(...v)]);
+  const both = (cls, timing, rowsA, rowsB, extra) => {
+    keys(cls + 'a', rowsA, A);
+    keys(cls + 'b', rowsB, B);
+    return play(cls, [[cls + 'a', 'A', timing], [cls + 'b', 'B', timing]], extra);
+  };
+  // a joint: a keyframe where each segment starts, eased to the next by the animation's
+  // own ease-in-out, and thinned samples, marked linear, through a walk or a wave
+  const jointRows = (P, f) => {
+    const rows = [];
+    for (const s of P.segs) {
+      if (s.kind === 'walk' || s.kind === 'sample') {
+        const st = {}, steps = Math.max(2, Math.ceil((s.t1 - s.t0) / DT));
+        thin(Array.from({ length: steps + 1 }, (_, i) => { s.fn(i / steps, st); return [mix(s.t0, s.t1, i / steps), f(st.pose)]; }), .7)
+          .slice(0, -1).forEach(([t, v]) => rows.push([t, v, ';animation-timing-function:linear']));
+      } else {
+        const st = {};
+        s.fn(0, st);
+        rows.push([s.t0, f(st.pose), '']);
+      }
+    }
+    const st = {};
+    P.segs[P.segs.length - 1].fn(1, st);
+    rows.push([P.dur, f(st.pose), '']);
+    const same = (a, b) => Math.abs(a[1] - b[1]) < .05;
+    return rows.filter((r, i) => !(i && i < rows.length - 1 && same(rows[i - 1], r) && same(rows[i + 1], r)))
+      .map(([t, v, tf]) => [t, `transform:rotate(${+v.toFixed(1)}deg)${tf}`]);
+  };
+  const rot = (name, f) => both(name, 'ease-in-out', jointRows(A, f), jointRows(B, f));
+  const bodyRows = (P) => track(P, .25, (f) => [f.x, FEET - f.hip - f.hop], (x, y) => `transform:translate(${n(x)}px,${n(y)}px)`);
   const K = {
-    body: track('kb', .25, (f) => [f.x, FEET - f.hip - f.hop], (x, y) => `translate(${n(x)}px,${n(y)}px)`),
+    body: both('kb', 'linear', bodyRows(A), bodyRows(B)),
     torso: rot('kt', (q) => deg(q.lean) - 90),
     head: rot('kh', (q) => 90 - deg(q.lean)),
     armA: rot('kaa', (q) => 180 - deg(q.aU) - deg(q.lean)), foreA: rot('kfa', (q) => -deg(q.aL)),
@@ -418,13 +488,13 @@ function scene({ layers, ores, towers }) {
     thighB: rot('ktb', (q) => 90 - deg(q.bT)), shinB: rot('ksb', (q) => -deg(q.bS)),
   };
   // facing and the hammer change in steps
-  const steps = (key, fmt) => {
-    const out = [[0, fmt(frames[0][key])]];
-    frames.forEach((f, i) => { if (i && f[key] !== frames[i - 1][key]) out.push([f.t, fmt(f[key])]); });
-    return [...out, [dur, out[out.length - 1][1]]];
+  const steps = (P, key, fmt) => {
+    const out = [[0, fmt(P.frames[0][key])]];
+    P.frames.forEach((f, i) => { if (i && f[key] !== P.frames[i - 1][key]) out.push([f.t, fmt(f[key])]); });
+    return [...out, [P.dur, out[out.length - 1][1]]];
   };
-  anim('kf', steps('face', (v) => `transform:scaleX(${v})`), 'step-end');
-  anim('kz', steps('hammer', (v) => `opacity:${v}`), 'step-end');
+  both('kf', 'step-end', steps(A, 'face', (v) => `transform:scaleX(${v})`), steps(B, 'face', (v) => `transform:scaleX(${v})`));
+  once('kz', steps(A, 'hammer', (v) => `opacity:${v}`), 'step-end');
 
   // a bone: dashes along +x from the joint, overlapped so they join in any font (a
   // Consolas dash inks .31 em of its cell; most fonts ink more)
@@ -454,7 +524,7 @@ function scene({ layers, ores, towers }) {
   const blockEls = towers.map(() => []);
   blocks.forEach((b, i) => {
     const [tx, ty] = slot(b), t0 = ev.picks[i], t1 = ev.tosses[i];
-    const held = frames.filter((f) => f.t >= t0 - 1e-6 && f.t <= t1 + 1e-6).map((f) => [f.t, f.x + f.face * (f.hands.x + 3), FEET + f.hands.y - 2]);
+    const held = A.frames.filter((f) => f.t >= t0 - 1e-6 && f.t <= t1 + 1e-6).map((f) => [f.t, f.x + f.face * (f.hands.x + 3), FEET + f.hands.y - 2]);
     const [, hx, hy] = held[held.length - 1];
     const dist = Math.hypot(tx - hx, ty - hy), fly = .42 + dist / 650, lift = 12 + dist * .06;
     const arc = Array.from({ length: 8 }, (_, k) => {
@@ -462,9 +532,9 @@ function scene({ layers, ores, towers }) {
       return [t1 + fly * u, mix(hx, tx, u), mix(hy, ty, u) - lift * 4 * u * (1 - u)];
     });
     landings[b.tower].push(t1 + fly);
-    const pathRows = thin([[0, held[0][1], held[0][2]], ...held, ...arc, [dur, tx, ty]], .45);
-    anim(`bp${i}`, pathRows.map(([t, x, y]) => [t, `transform:translate(${n(x)}px,${n(y)}px)`]));
-    anim(`bo${i}`, [[0, 'opacity:0;animation-timing-function:step-end'], [t0, 'opacity:1'], [ev.fade, 'opacity:1'], [ev.fade + .8, 'opacity:0'], [dur, 'opacity:0']]);
+    const pathRows = thin([[0, held[0][1], held[0][2]], ...held, ...arc, [A.dur, tx, ty]], .45);
+    once(`bp${i}`, pathRows.map(([t, x, y]) => [t, `transform:translate(${n(x)}px,${n(y)}px)`]));
+    once(`bo${i}`, [[0, 'opacity:0;animation-timing-function:step-end'], [t0, 'opacity:1'], [A.dur, 'opacity:1']]);
     blockEls[b.tower].push(`<g class="bp${i}"><text class="bk bo${i}" fill="${b.fill}" x="${-CW} 0 ${CW}" y="0">[=]</text></g>`);
   });
 
@@ -475,25 +545,88 @@ function scene({ layers, ores, towers }) {
     if (ti === 0) ev.hits.forEach((h) => jolt.push([h, 0, 0], [h + .03, 1.6, 0], [h + .09, -.8, 0], [h + .15, 0, 0]));
     landings[ti].forEach((l) => jolt.push([l - .01, 0, 0], [l + .03, 0, 1.2], [l + .1, 0, 0]));
     jolt.sort((a, b) => a[0] - b[0]);
-    anim(`kj${ti}`, [...jolt, [dur, 0, 0]].map(([at_, x, y]) => [at_, `transform:translate(${x}px,${y}px)`]));
+    once(`kj${ti}`, [...jolt, [A.dur, 0, 0]].map(([at_, x, y]) => [at_, `transform:translate(${x}px,${y}px)`]));
     const up = ev.flags[ti] ?? Math.max(...landings[ti]) + .15;
     const top = GY - Math.ceil(t.blocks.length / TOWERS.cols) * CH, poleX = TOWERS.xs[ti] + CW / 2;
-    anim(`kg${ti}`, [[0, 'opacity:0;transform:translateY(12px)'], [up, 'opacity:0;transform:translateY(12px)'],
-      [up + .35, 'opacity:1;transform:translateY(0)'], [ev.fade, 'opacity:1;transform:translateY(0)'],
-      [ev.fade + .6, 'opacity:0;transform:translateY(0)'], [dur, 'opacity:0;transform:translateY(0)']]);
+    once(`kg${ti}`, [[0, 'opacity:0;transform:translateY(12px)'], [up, 'opacity:0;transform:translateY(12px)'],
+      [up + .35, 'opacity:1;transform:translateY(0)'], [A.dur, 'opacity:1;transform:translateY(0)']]);
     return `<g class="kj${ti}">${blockEls[ti].join('')}</g>` +
       `<g class="kg${ti}"><text fill="${rgb(C.stone, .8)}" x="${n(poleX)} ${n(poleX)}" y="${n(top - CH / 2)} ${n(top - CH * 1.5)}">||</text>` +
       `<text fill="${rgb(C.pink)}" x="${n(poleX + CW)}" y="${n(top - CH * 1.5)}">&gt;</text>` +
       `<text class="fg" fill="${rgb(C.cream)}" x="${n(poleX + CW * 2.2)}" y="${n(top - CH * 1.5)}">${esc(t.repo)}</text></g>`;
   });
 
-  // the meteor: a short streak down the sky as he cheers
+  // the meteor: a short streak down the sky as he cheers, and once each roast loop
   const M = { x: 300, y: 12, dx: -140, dy: 58 };
-  anim('km', [[0, 'opacity:0;transform:translate(0,0)'], [ev.meteor, 'opacity:0;transform:translate(0,0)'],
-    [ev.meteor + .08, 'opacity:1;transform:translate(0,0)'], [ev.meteor + .6, `opacity:.9;transform:translate(${M.dx}px,${M.dy}px)`],
-    [ev.meteor + .75, `opacity:0;transform:translate(${n(M.dx * 1.2)}px,${n(M.dy * 1.2)}px)`], [dur, `opacity:0;transform:translate(0,0)`]]);
+  const streak = (t, P) => [[0, 'opacity:0;transform:translate(0,0)'], [t, 'opacity:0;transform:translate(0,0)'],
+    [t + .08, 'opacity:1;transform:translate(0,0)'], [t + .6, `opacity:.9;transform:translate(${M.dx}px,${M.dy}px)`],
+    [t + .75, `opacity:0;transform:translate(${n(M.dx * 1.2)}px,${n(M.dy * 1.2)}px)`], [P.dur, 'opacity:0;transform:translate(0,0)']];
+  both('km', 'linear', streak(ev.meteor, A), streak(B.ev.meteor, B));
   const meteor = `<g class="km"><g transform="translate(${M.x},${M.y}) rotate(${n(deg(Math.atan2(M.dy, M.dx)) + 180)})">` +
     `<text fill="${rgb(C.star)}" x="0 7 13 19 25" y="0" class="mt">*----</text></g></g>`;
+
+  // ── the roasting stick, in his near hand from the pick-up by the fire ──────
+  // Its angle swings from the flames (raise 0) to upright (1); the marshmallow, its flames
+  // and its smoke ride at the tip, upright.
+  const tip0 = STICK_TIP();
+  const stickAt = (f) => {
+    const hx = f.x + f.face * f.handA.x, hy = FEET + f.handA.y - f.hop;
+    const a = mix(Math.atan2(-(tip0.y - hy), f.face * (tip0.x - hx)), STICK.up, f.raise);
+    return { hx, hy, rot: deg(Math.atan2(-Math.sin(a), f.face * Math.cos(a))),
+      tx: hx + f.face * STICK.len * Math.cos(a), ty: hy - STICK.len * Math.sin(a) };
+  };
+  const stickRows = (P) => {
+    const first = P.frames.find((f) => f.stick) || P.frames[0];
+    let prev = null;
+    return P.frames.map((f) => {
+      const sa = stickAt(f.stick ? f : first);
+      let r = sa.rot;
+      if (prev !== null) { while (r - prev > 180) r -= 360; while (r - prev < -180) r += 360; }
+      prev = r;
+      return [f.t, f.stick ? 1 : 0, sa.hx, sa.hy, r, sa.tx, sa.ty];
+    });
+  };
+  const SA = stickRows(A), SB = stickRows(B);
+  const stickKeys = (rows) => thin(rows.map(([t, o, hx, hy, r]) => [t, o, hx, hy, r]), .3)
+    .map(([t, o, hx, hy, r]) => [t, `opacity:${o};transform:translate(${n(hx)}px,${n(hy)}px) rotate(${n(r)}deg)`]);
+  const tipKeys = (rows) => thin(rows.map(([t, o, , , , tx, ty]) => [t, o, tx, ty]), .3)
+    .map(([t, o, tx, ty]) => [t, `opacity:${o};transform:translate(${n(tx)}px,${n(ty)}px)`]);
+  both('kst', 'linear', stickKeys(SA), stickKeys(SB), 'opacity:0;');
+  both('ktp', 'linear', tipKeys(SA), tipKeys(SB), 'opacity:0;');
+  const fill = (c) => `fill:${rgb(c)}`;
+  both('kmw', 'linear', [[0, `opacity:0;${fill(MALLOW.white)}`], [ev.stick - .02, `opacity:0;${fill(MALLOW.white)}`],
+    [ev.stick, `opacity:1;${fill(MALLOW.white)}`], [A.dur, `opacity:1;${fill(MALLOW.white)}`]],
+  B.mallow.map(([t, c, o]) => [t, `opacity:${o};${fill(c)}`]));
+  const level = (rows) => rows.map(([t, v]) => [t, `opacity:${v}`]);
+  keys('kmfb', level([...B.flame, [B.dur, 0]]), B);
+  play('kmf', [['kmfb', 'B', 'linear']], 'opacity:0;');
+  keys('kmsb', level([...B.smoke, [B.dur, 0]]), B);
+  play('kms', [['kmsb', 'B', 'linear']], 'opacity:0;');
+  // a curl of smoke: three marks rising off the charred lump, over and over
+  css.push('.sm{animation:sm 2.2s linear infinite}.sm1{animation-delay:-.73s}.sm2{animation-delay:-1.47s}' +
+    '@keyframes sm{0%{transform:translate(0,-6px);opacity:.75}100%{transform:translate(5px,-30px);opacity:0}}');
+  const smokeMarks = ['~', ':', '.'].map((ch, i) => `<text class="sm sm${i}" fill="${rgb(C.stone, .7)}" x="0" y="0">${ch}</text>`).join('');
+  const flameMarks = `<g class="fa"><text fill="${rgb(C.fire)}" x="0 1" y="-9 -16" class="mfl">^^</text><text fill="${rgb(C.ember)}" x="-1" y="-22">'</text></g>` +
+    `<g class="fb"><text fill="${rgb(C.fire)}" x="1 -1" y="-9 -15" class="mfl">^^</text><text fill="${rgb(C.ember)}" x="1" y="-21">.</text></g>`;
+  // the puffs he blows: two ~ crossing from his mouth to the flame, three times each
+  const [b0, b1] = B.ev.blow;
+  const fAt = (t) => B.frames.reduce((best, f) => (Math.abs(f.t - t) < Math.abs(best.t - t) ? f : best));
+  const fb = fAt(b0 + .05), mouth = { x: fb.x + fb.face * (fb.head.x + 5), y: FEET + fb.head.y + 2 }, end = stickAt(fb);
+  const puffs = [0, 1].map((i) => {
+    const rows = [[0, 'opacity:0;transform:translate(0,0)']];
+    for (let k = 0; k < 3; k++) {
+      const s = b0 + .08 + k * .34 + i * .17;
+      if (s + .3 > b1) break;
+      rows.push([s, 'opacity:0;transform:translate(0,0)'], [s + .05, 'opacity:.85;transform:translate(0,0)'],
+        [s + .3, `opacity:0;transform:translate(${n(end.tx - mouth.x)}px,${n(end.ty - mouth.y)}px)`]);
+    }
+    rows.push([B.dur, 'opacity:0;transform:translate(0,0)']);
+    keys(`kpf${i}b`, rows, B);
+    play(`kpf${i}`, [[`kpf${i}b`, 'B', 'linear']], 'opacity:0;');
+    return `<text class="kpf${i}" fill="${rgb(C.stone, .85)}" x="${n(mouth.x)}" y="${n(mouth.y)}">~</text>`;
+  }).join('');
+  const roast = `<g class="kst"><g class="stk">${bone(STICK.len)}</g></g>` +
+    `<g class="ktp"><g class="kmf">${flameMarks}</g><g class="kms">${smokeMarks}</g><text class="kmw mw" x="0" y="0">o</text></g>${puffs}`;
 
   // the title, typed once and then left with its cursor blinking (as the old typing svg)
   const title = [...'building stuff'].map((ch, i) =>
@@ -503,12 +636,13 @@ function scene({ layers, ores, towers }) {
   css.unshift(
     `text{font-family:${FONT};font-size:12px;text-anchor:middle;dominant-baseline:central}`,
     `.ty{font-size:${TEXT.px}px;letter-spacing:${TEXT.spacing}px;dominant-baseline:alphabetic;fill:#f2f2f2}`,
-    `.mn{font-size:8px;font-weight:700}.lb,.fg{text-anchor:start}.lb{font-size:11px}.fg{font-size:12px}.bk{font-weight:700}`,
+    `.mn{font-size:8px;font-weight:700}.fg{text-anchor:start;font-size:12px}.bk{font-weight:700}`,
     `.bn{font-size:${LIMB_PX}px;font-weight:700}.hd{font-size:17px;font-weight:700}.hm{font-size:13px;font-weight:700;fill:${rgb(C.stone)}}`,
     `.near{fill:${rgb(C.star)}}.far{fill:${rgb(C.star, .58)}}.hd{fill:${rgb(C.star)}}.mt{font-size:13px}`,
+    `.stk{fill:${rgb([119, 102, 74])}}.mw{font-size:13px;font-weight:700}.mfl{font-size:11px;font-weight:700}`,
   );
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" ` +
-    `aria-label="building stuff: a stickman builds ${esc(towers.map((t) => t.repo).join(', '))} from their latest commits">` +
+    `aria-label="building stuff: a stickman builds my top projects, ${esc(towers.map((t) => t.repo).join(', '))}">` +
     `<defs><radialGradient id="mh"><stop offset="0" stop-color="${rgb(C.moon)}" stop-opacity=".2"/><stop offset="1" stop-color="${rgb(C.moon)}" stop-opacity="0"/></radialGradient>` +
     `<radialGradient id="fh"><stop offset="0" stop-color="${rgb(C.warm)}" stop-opacity=".3"/><stop offset="1" stop-color="${rgb(C.warm)}" stop-opacity="0"/></radialGradient></defs>` +
     `<style>${css.join('')}</style>` +
@@ -517,7 +651,7 @@ function scene({ layers, ores, towers }) {
     `<text class="ty" x="${TEXT.x}" y="${TEXT.y}">${title}</text>` +
     `<circle class="gl" cx="${FIRE_X}" cy="${GY - 12}" r="42" fill="url(#fh)"/>` +
     `${ground.render()}${props.render()}<g class="fa">${flames[0].render()}</g><g class="fb">${flames[1].render()}</g>${flies.join('')}` +
-    `${built.join('')}${meteor}${figure}</svg>\n`;
+    `${built.join('')}${meteor}${figure}${roast}</svg>\n`;
 }
 
 const data = load();
@@ -526,5 +660,4 @@ const dist = path.join(__dirname, '..', 'dist');
 fs.mkdirSync(dist, { recursive: true });
 fs.writeFileSync(path.join(dist, 'scene.svg'), out);
 console.log(`scene.svg: ${(out.length / 1024).toFixed(1)} KB; towers ` +
-  data.towers.map((t) => `${t.repo} (${t.blocks.length}: ${[...new Set(t.blocks.map((b) => b.lang || 'none'))].join(', ')})`).join(', ') +
-  `; layers ${data.layers.map((l) => l.name).join(', ')}; ores ${data.ores.map((l) => l.name).join(', ')}`);
+  data.towers.map((t) => `${t.repo} (${t.lines} lines, ${t.blocks.length} blocks)`).join(', '));
